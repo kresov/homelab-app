@@ -1,0 +1,556 @@
+import os
+import re
+import json
+import time
+import threading
+import subprocess
+import urllib.request
+from concurrent.futures import ThreadPoolExecutor
+
+from flask import Flask, jsonify, request, render_template
+
+app = Flask(__name__)
+
+CONFIGS_ROOT = "/mnt/docker/configs"
+STATE_FILE = "/data/state.json"
+DMZ_CERT_PATH = "/certs/dmz"
+
+CLUSTERS = {
+    "internal": {
+        "label": "docker-internal",
+        "env": {},
+    },
+    "dmz": {
+        "label": "docker-dmz",
+        "env": {
+            "DOCKER_HOST": os.environ.get("DMZ_DOCKER_HOST", "tcp://10.0.200.40:2376"),
+            "DOCKER_TLS_VERIFY": "1",
+            "DOCKER_CERT_PATH": DMZ_CERT_PATH,
+        },
+    },
+}
+
+NODE_IPS = {
+    "internal": {
+        "docker-01": "10.0.100.41",
+        "docker-02": "10.0.100.42",
+        "docker-03": "10.0.100.43",
+    },
+    "dmz": {
+        "docker-dmz-01": "10.0.200.41",
+        "docker-dmz-02": "10.0.200.42",
+        "docker-dmz-03": "10.0.200.43",
+    },
+}
+
+# Stack/service names go straight into docker CLI argv. No shell is involved, but
+# a name starting with "-" would still be parsed as a flag, so whitelist the shape.
+NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]*$")
+
+# "1/1", "0/3", "1/1 (max 1 per node)", "0/1 (1/1 completed)" -- only the
+# leading running/desired pair matters.
+REPLICAS_RE = re.compile(r"^\s*(\d+)/(\d+)")
+
+# `docker service scale` only works on replicated (or replicated-job) services —
+# it errors out on global-mode ones (alloy/cadvisor/node-exporter style). There's
+# no "scale a global service to 0" concept in Swarm, so global services are
+# stopped/started instead via an unsatisfiable placement constraint, which forces
+# zero eligible nodes without removing the service. Compose files don't set this
+# constraint, so a plain `docker stack deploy` also clears it as a side effect.
+STOP_CONSTRAINT = "node.hostname==__stopped__"
+
+_cpu_cache = {}
+_state_lock = threading.Lock()
+
+
+def run_docker(cluster, args, timeout=20, host=None):
+    """Run a docker CLI command against a cluster. `host` overrides DOCKER_HOST
+    (used to hit one specific DMZ node instead of the VIP)."""
+    env = os.environ.copy()
+    env.update(CLUSTERS[cluster]["env"])
+    if host:
+        env["DOCKER_HOST"] = host
+    try:
+        result = subprocess.run(
+            ["docker"] + args,
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+        )
+    except subprocess.TimeoutExpired:
+        return False, "", f"timed out talking to {CLUSTERS[cluster]['label']}"
+    except FileNotFoundError:
+        return False, "", "docker CLI not found in container"
+    return result.returncode == 0, result.stdout, result.stderr
+
+
+def run_docker_json_lines(cluster, args, **kwargs):
+    ok, out, err = run_docker(cluster, args + ["--format", "{{json .}}"], **kwargs)
+    if not ok:
+        return None, err.strip()
+    items = []
+    for line in out.splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            items.append(json.loads(line))
+        except json.JSONDecodeError:
+            continue
+    return items, None
+
+
+def parse_replicas(replicas):
+    m = REPLICAS_RE.match(replicas or "")
+    if not m:
+        return 0, 0
+    return int(m.group(1)), int(m.group(2))
+
+
+def annotate_service(svc):
+    svc["Running"], svc["Desired"] = parse_replicas(svc.get("Replicas"))
+    return svc
+
+
+def list_services(cluster, stack):
+    services, err = run_docker_json_lines(cluster, ["stack", "services", stack])
+    if services is None:
+        return None, err
+    return [annotate_service(s) for s in services], None
+
+
+def match_prefix(name, sorted_prefixes):
+    """Return the longest prefix P such that name starts with P + separator."""
+    for p in sorted_prefixes:
+        if name.startswith(p):
+            return p
+    return None
+
+
+def list_stacks_with_services(cluster):
+    """Two docker calls total (stack ls + service ls) instead of one
+    `stack services` call per stack. Stack services are always named
+    "<stack>_<key>", so group by longest stack-name prefix."""
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        f_stacks = pool.submit(run_docker_json_lines, cluster, ["stack", "ls"])
+        f_services = pool.submit(run_docker_json_lines, cluster, ["service", "ls"])
+        stacks, err = f_stacks.result()
+        services, serr = f_services.result()
+    if stacks is None:
+        return None, err
+
+    by_stack = {s["Name"]: s for s in stacks}
+    for s in stacks:
+        s["services"] = []
+        s["services_error"] = serr
+    prefixes = sorted((name + "_" for name in by_stack), key=len, reverse=True)
+    for svc in services or []:
+        p = match_prefix(svc.get("Name", ""), prefixes)
+        if p:
+            by_stack[p[:-1]]["services"].append(annotate_service(svc))
+    for s in stacks:
+        s["services"].sort(key=lambda svc: svc["Name"])
+    return stacks, None
+
+
+def get_service_nodes_bulk(cluster, service_names):
+    result = {name: [] for name in service_names}
+    if not service_names:
+        return result
+    tasks, _ = run_docker_json_lines(
+        cluster,
+        ["service", "ps"] + service_names + ["--filter", "desired-state=running"],
+        timeout=15,
+    )
+    # Task names are "<service>.<slot>" (replicated) or "<service>.<node-id>" (global) —
+    # match by longest service-name prefix rather than assuming the suffix shape.
+    prefixes = sorted((n + "." for n in service_names), key=len, reverse=True)
+    for task in tasks or []:
+        node = task.get("Node")
+        p = match_prefix(task.get("Name", ""), prefixes)
+        if p and node and node not in result[p[:-1]]:
+            result[p[:-1]].append(node)
+    return result
+
+
+def parse_node_exporter_metrics(text):
+    values = {"load1": None, "mem_total": None, "mem_avail": None}
+    cpu_idle = 0.0
+    cpu_total = 0.0
+    for line in text.splitlines():
+        if line.startswith("#"):
+            continue
+        if line.startswith("node_load1 "):
+            values["load1"] = float(line.split()[-1])
+        elif line.startswith("node_memory_MemTotal_bytes "):
+            values["mem_total"] = float(line.split()[-1])
+        elif line.startswith("node_memory_MemAvailable_bytes "):
+            values["mem_avail"] = float(line.split()[-1])
+        elif line.startswith("node_cpu_seconds_total{"):
+            m = re.search(r'mode="([^"]+)"\}\s+([0-9.eE+-]+)', line)
+            if m:
+                mode, val = m.group(1), float(m.group(2))
+                cpu_total += val
+                if mode == "idle":
+                    cpu_idle += val
+    values["cpu_idle"] = cpu_idle
+    values["cpu_total"] = cpu_total
+    return values
+
+
+def get_internal_node_metrics(hostname, ip):
+    try:
+        with urllib.request.urlopen(f"http://{ip}:9100/metrics", timeout=4) as resp:
+            text = resp.read().decode()
+    except Exception as e:
+        return {"error": str(e)}
+
+    parsed = parse_node_exporter_metrics(text)
+    result = {"load1": parsed["load1"], "cpu_used_pct": None, "mem_used_pct": None, "mem_total_gb": None}
+
+    if parsed["mem_total"] and parsed["mem_avail"] is not None:
+        result["mem_used_pct"] = round(100 * (1 - parsed["mem_avail"] / parsed["mem_total"]), 1)
+        result["mem_total_gb"] = round(parsed["mem_total"] / (1024 ** 3), 1)
+
+    key = ("internal", hostname)
+    prev = _cpu_cache.get(key)
+    _cpu_cache[key] = (time.time(), parsed["cpu_idle"], parsed["cpu_total"])
+    if prev:
+        _, prev_idle, prev_total = prev
+        d_total = parsed["cpu_total"] - prev_total
+        d_idle = parsed["cpu_idle"] - prev_idle
+        if d_total > 0:
+            result["cpu_used_pct"] = round(100 * (1 - d_idle / d_total), 1)
+    return result
+
+
+def get_dmz_node_metrics(hostname, ip):
+    """DMZ nodes aren't reachable on :9100 (only :2376 is allowed through
+    gw-3600), so these are container-level sums from `docker stats`, not true
+    host figures -- flagged with approx=True so the UI can say so."""
+    host = f"tcp://{ip}:2376"
+    result = {"cpu_used_pct": None, "mem_used_pct": None, "mem_total_gb": None,
+              "containers": None, "approx": True}
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        f_info = pool.submit(run_docker, "dmz", ["info", "--format", "{{json .}}"], 6, host)
+        f_stats = pool.submit(run_docker_json_lines, "dmz", ["stats", "--no-stream"], timeout=8, host=host)
+        info_ok, info_out, info_err = f_info.result()
+        stats, stats_err = f_stats.result()
+
+    if not info_ok and stats is None:
+        return {"error": (info_err or stats_err or "unreachable").strip()}
+
+    ncpu = None
+    if info_ok:
+        try:
+            d = json.loads(info_out)
+            ncpu = d.get("NCPU")
+            if d.get("MemTotal"):
+                result["mem_total_gb"] = round(d["MemTotal"] / (1024 ** 3), 1)
+        except json.JSONDecodeError:
+            pass
+
+    if stats is not None:
+        cpu_sum = mem_sum = 0.0
+        for s in stats:
+            try:
+                cpu_sum += float(s.get("CPUPerc", "0%").rstrip("%"))
+                mem_sum += float(s.get("MemPerc", "0%").rstrip("%"))
+            except ValueError:
+                continue
+        result["containers"] = len(stats)
+        result["mem_used_pct"] = round(mem_sum, 1)
+        result["cpu_used_pct"] = round(cpu_sum / ncpu, 1) if ncpu else round(cpu_sum, 1)
+    return result
+
+
+def load_state():
+    try:
+        with open(STATE_FILE) as f:
+            return json.load(f)
+    except (FileNotFoundError, json.JSONDecodeError):
+        return {}
+
+
+def save_state(state):
+    os.makedirs(os.path.dirname(STATE_FILE), exist_ok=True)
+    tmp = STATE_FILE + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump(state, f, indent=1, sort_keys=True)
+    os.replace(tmp, STATE_FILE)
+
+
+def list_compose_files():
+    files = []
+    if not os.path.isdir(CONFIGS_ROOT):
+        return files
+    for stack_dir in sorted(os.listdir(CONFIGS_ROOT)):
+        full_dir = os.path.join(CONFIGS_ROOT, stack_dir)
+        if not os.path.isdir(full_dir):
+            continue
+        for fname in sorted(os.listdir(full_dir)):
+            if fname.endswith((".yml", ".yaml")):
+                files.append(f"{stack_dir}/{fname}")
+    return files
+
+
+def inspect_service(cluster, service):
+    """Returns {"mode": "global"|"replicated", "replicas": int|None, "stack": str|None}
+    from a single `service inspect`, or None if the service doesn't exist."""
+    ok, out, err = run_docker(cluster, ["service", "inspect", service, "--format", "{{json .Spec}}"])
+    if not ok:
+        return None
+    try:
+        spec = json.loads(out)
+    except json.JSONDecodeError:
+        return None
+    mode = spec.get("Mode", {})
+    return {
+        "mode": "global" if "Global" in mode else "replicated",
+        "replicas": (mode.get("Replicated") or {}).get("Replicas"),
+        "stack": (spec.get("Labels") or {}).get("com.docker.stack.namespace"),
+    }
+
+
+def stop_service(cluster, name, mode):
+    """Stop one service. Global-mode services can't be scaled, so use the
+    placement-constraint workaround instead (see STOP_CONSTRAINT).
+
+    Everything runs with --detach: without it the CLI blocks until the service
+    converges, which for slow starters (elasticsearch, wazuh-indexer) outlives
+    run_docker's timeout and gets reported as a failure even though Swarm goes
+    on to apply it. For global services it also dodges a known CLI hang
+    ("waiting for new tasks" forever) once one converges to zero eligible
+    nodes. The UI's polling shows convergence instead. Returns (ok, output)."""
+    if mode == "global":
+        args = ["service", "update", "--detach", "--constraint-add", STOP_CONSTRAINT, name]
+    else:
+        args = ["service", "scale", "--detach", f"{name}=0"]
+    ok, out, err = run_docker(cluster, args, timeout=30)
+    return ok, (out.strip() or err.strip())
+
+
+def start_service(cluster, name, mode, target):
+    """Start one service, undoing stop_service()'s constraint for global-mode
+    services rather than scaling. Returns (ok, output)."""
+    if mode == "global":
+        args = ["service", "update", "--detach", "--constraint-rm", STOP_CONSTRAINT, name]
+    else:
+        args = ["service", "scale", "--detach", f"{name}={target}"]
+    ok, out, err = run_docker(cluster, args, timeout=30)
+    return ok, (out.strip() or err.strip())
+
+
+def parse_request(*fields):
+    """Pull required fields out of the JSON body and validate them. Returns
+    (values_dict, None) or (None, error_response)."""
+    data = request.get_json(force=True, silent=True) or {}
+    values = {f: data.get(f) for f in fields}
+    if values.get("cluster") not in CLUSTERS:
+        return None, (jsonify({"ok": False, "output": "unknown cluster"}), 400)
+    for f in fields:
+        if f in ("cluster", "file", "replicas"):
+            continue
+        if not isinstance(values[f], str) or not NAME_RE.match(values[f]):
+            return None, (jsonify({"ok": False, "output": f"invalid or missing {f}"}), 400)
+    return values, None
+
+
+@app.route("/")
+def index():
+    return render_template("index.html", clusters=CLUSTERS)
+
+
+@app.route("/api/stacks/<cluster>")
+def api_stacks(cluster):
+    if cluster not in CLUSTERS:
+        return jsonify({"error": "unknown cluster"}), 404
+    stacks, err = list_stacks_with_services(cluster)
+    if stacks is None:
+        return jsonify({"error": err}), 502
+
+    all_service_names = [svc["Name"] for s in stacks for svc in s["services"]]
+    nodes_by_service = get_service_nodes_bulk(cluster, all_service_names)
+    for s in stacks:
+        for svc in s["services"]:
+            svc["Nodes"] = nodes_by_service.get(svc["Name"], [])
+    return jsonify({"stacks": stacks})
+
+
+@app.route("/api/nodes/<cluster>")
+def api_nodes(cluster):
+    if cluster not in CLUSTERS:
+        return jsonify({"error": "unknown cluster"}), 404
+    nodes, err = run_docker_json_lines(cluster, ["node", "ls"], timeout=10)
+    if nodes is None:
+        return jsonify({"error": err}), 502
+    ip_map = NODE_IPS.get(cluster, {})
+    get_metrics = get_internal_node_metrics if cluster == "internal" else get_dmz_node_metrics
+
+    def fetch(n):
+        hostname = n.get("Hostname")
+        ip = ip_map.get(hostname)
+        if not ip:
+            return {"error": "no known IP for this node"}
+        return get_metrics(hostname, ip)
+
+    with ThreadPoolExecutor(max_workers=max(len(nodes), 1)) as pool:
+        for n, m in zip(nodes, pool.map(fetch, nodes)):
+            n["metrics"] = m
+    return jsonify({"nodes": nodes})
+
+
+@app.route("/api/compose-files")
+def api_compose_files():
+    return jsonify({"files": list_compose_files()})
+
+
+@app.route("/api/scale", methods=["POST"])
+def api_scale():
+    """Per-service stop (replicas=0) / start (replicas=null -> restore saved count)."""
+    values, error = parse_request("cluster", "service", "replicas")
+    if error:
+        return error
+    cluster, service, replicas = values["cluster"], values["service"], values["replicas"]
+
+    info = inspect_service(cluster, service)
+    if info is None:
+        return jsonify({"ok": False, "output": f"no such service: {service}"}), 404
+    # Shares state.json keys with api_stack_stop/api_stack_start, so a
+    # per-service stop followed by a whole-stack start still restores the
+    # right count for services that normally run more than 1.
+    key = f"{cluster}:{info['stack'] or service}"
+
+    with _state_lock:
+        state = load_state()
+        if replicas is None:
+            replicas = state.get(key, {}).get(service, 1)
+        replicas = int(replicas)
+
+        if replicas == 0:
+            ok, out = stop_service(cluster, service, info["mode"])
+            # Global services have no replica count to remember -- starting
+            # one again just means removing the placement constraint.
+            if ok and info["replicas"]:
+                state.setdefault(key, {})[service] = info["replicas"]
+                save_state(state)
+        else:
+            ok, out = start_service(cluster, service, info["mode"], replicas)
+            if ok and service in state.get(key, {}):
+                del state[key][service]
+                if not state[key]:
+                    del state[key]
+                save_state(state)
+    return jsonify({"ok": ok, "output": out})
+
+
+@app.route("/api/restart", methods=["POST"])
+def api_restart():
+    values, error = parse_request("cluster", "service")
+    if error:
+        return error
+    ok, out, err = run_docker(
+        values["cluster"], ["service", "update", "--detach", "--force", values["service"]], timeout=30
+    )
+    return jsonify({"ok": ok, "output": (out.strip() or err.strip())})
+
+
+@app.route("/api/deploy", methods=["POST"])
+def api_deploy():
+    values, error = parse_request("cluster", "stack", "file")
+    if error:
+        return error
+    compose_file = values["file"]
+    if not isinstance(compose_file, str) or not compose_file:
+        return jsonify({"ok": False, "output": "missing compose file"}), 400
+    full_path = os.path.realpath(os.path.join(CONFIGS_ROOT, compose_file))
+    if not full_path.startswith(CONFIGS_ROOT + os.sep) or not os.path.isfile(full_path):
+        return jsonify({"ok": False, "output": "invalid compose file"}), 400
+    ok, out, err = run_docker(
+        values["cluster"], ["stack", "deploy", "-c", full_path, values["stack"]], timeout=120
+    )
+    return jsonify({"ok": ok, "output": (out.strip() + "\n" + err.strip()).strip()})
+
+
+@app.route("/api/stack/stop", methods=["POST"])
+def api_stack_stop():
+    values, error = parse_request("cluster", "stack")
+    if error:
+        return error
+    cluster, stack = values["cluster"], values["stack"]
+    services, err = list_services(cluster, stack)
+    if services is None:
+        return jsonify({"ok": False, "output": err}), 502
+
+    key = f"{cluster}:{stack}"
+    outputs = []
+    all_ok = True
+    with _state_lock:
+        state = load_state()
+        # Merge, don't overwrite: a service already stopped individually via
+        # /api/scale has its count saved here and must survive a stack stop.
+        saved = state.setdefault(key, {})
+        for svc in services:
+            if svc["Desired"] == 0:
+                continue
+            ok, out = stop_service(cluster, svc["Name"], svc["Mode"])
+            all_ok = all_ok and ok
+            outputs.append(f"{svc['Name']}: {out}" if not ok else out)
+            if ok and svc["Mode"] != "global":
+                saved[svc["Name"]] = svc["Desired"]
+        if not saved:
+            del state[key]
+        save_state(state)
+    return jsonify({"ok": all_ok, "output": "\n".join(outputs) or "already stopped"})
+
+
+@app.route("/api/stack/start", methods=["POST"])
+def api_stack_start():
+    values, error = parse_request("cluster", "stack")
+    if error:
+        return error
+    cluster, stack = values["cluster"], values["stack"]
+    services, err = list_services(cluster, stack)
+    if services is None:
+        return jsonify({"ok": False, "output": err}), 502
+
+    key = f"{cluster}:{stack}"
+    outputs = []
+    all_ok = True
+    with _state_lock:
+        state = load_state()
+        saved = state.get(key, {})
+        for svc in services:
+            if svc["Desired"] > 0:
+                continue
+            ok, out = start_service(cluster, svc["Name"], svc["Mode"], saved.get(svc["Name"], 1))
+            all_ok = all_ok and ok
+            outputs.append(f"{svc['Name']}: {out}" if not ok else out)
+            # Only forget a saved count once that service actually started, so
+            # a partial failure can be retried without losing it.
+            if ok:
+                saved.pop(svc["Name"], None)
+        if key in state:
+            if not saved:
+                del state[key]
+            save_state(state)
+    return jsonify({"ok": all_ok, "output": "\n".join(outputs) or "already running"})
+
+
+@app.route("/api/remove", methods=["POST"])
+def api_remove():
+    values, error = parse_request("cluster", "stack")
+    if error:
+        return error
+    ok, out, err = run_docker(values["cluster"], ["stack", "rm", values["stack"]], timeout=60)
+    if ok:
+        with _state_lock:
+            state = load_state()
+            if state.pop(f"{values['cluster']}:{values['stack']}", None) is not None:
+                save_state(state)
+    return jsonify({"ok": ok, "output": (out.strip() or err.strip())})
+
+
+if __name__ == "__main__":
+    app.run(host="0.0.0.0", port=5000, threaded=True)

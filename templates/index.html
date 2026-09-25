@@ -1,0 +1,470 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>stackCTL</title>
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23E2E2E2'/%3E%3Crect x='14' y='16' width='36' height='9' rx='4' fill='%234F8058'/%3E%3Crect x='18' y='28' width='28' height='9' rx='4' fill='%23B8862E'/%3E%3Crect x='22' y='40' width='20' height='9' rx='4' fill='%23B4694B'/%3E%3C/svg%3E">
+<style>
+  :root {
+    --bg: #E2E2E2;
+    --panel: #EEECEB;
+    --panel-2: #E6E3E2;
+    --border: #CFCBC9;
+    --text: #33413D;
+    --muted: #6E7271;
+    --internal: #4F8058;
+    --internal-glow: rgba(79,128,88,0.20);
+    --dmz: #B4694B;
+    --dmz-glow: rgba(180,105,75,0.22);
+    --ok: #4F8058;
+    --warn: #B8862E;
+    --danger: #B23A3A;
+    --radius: 14px;
+  }
+  * { box-sizing: border-box; }
+  body {
+    font-family: -apple-system, "SF Pro Text", "Segoe UI", Inter, Roboto, sans-serif;
+    margin: 0;
+    padding: 2.5rem clamp(1rem, 4vw, 3.5rem);
+    background: var(--bg);
+    color: var(--text);
+    min-height: 100vh;
+  }
+  header { margin-bottom: 2rem; }
+  h1 {
+    font-size: 1.9rem;
+    margin: 0 0 0.35rem 0;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    color: var(--internal);
+  }
+  .sub { color: var(--muted); font-size: 0.9rem; }
+  .sub b { color: var(--text); font-weight: 600; }
+
+  #clusters {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 1.5rem;
+    align-items: start;
+    margin-bottom: 1.75rem;
+  }
+  @media (max-width: 880px) {
+    #clusters { grid-template-columns: 1fr; }
+  }
+
+  .cluster {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 1.4rem 1.5rem 1.6rem;
+    box-shadow: 0 6px 18px -12px rgba(51,65,61,0.35);
+    position: relative;
+    min-width: 0;
+    overflow: hidden;
+  }
+  .cluster::before {
+    content: "";
+    position: absolute; top: 0; left: 0; right: 0; height: 3px;
+  }
+  .cluster.internal::before { background: linear-gradient(90deg, var(--internal), transparent); }
+  .cluster.dmz::before { background: linear-gradient(90deg, var(--dmz), transparent); }
+  .cluster.internal { background: linear-gradient(160deg, rgba(79,128,88,0.06), var(--panel) 55%); }
+  .cluster.dmz { background: linear-gradient(160deg, rgba(180,105,75,0.07), var(--panel) 55%); }
+
+  .cluster-head { display: flex; align-items: center; gap: 0.6rem; margin-bottom: 1rem; }
+  .cluster-head h2 { font-size: 1.05rem; margin: 0; font-weight: 650; color: var(--text); }
+  .dot { width: 9px; height: 9px; border-radius: 50%; }
+  .cluster.internal .dot { background: var(--internal); }
+  .cluster.dmz .dot { background: var(--dmz); }
+  .cluster-error { color: var(--danger); font-size: 0.85rem; background: rgba(178,58,58,0.08); border: 1px solid rgba(178,58,58,0.3); padding: 0.6rem 0.8rem; border-radius: 10px; }
+
+  .stack-card {
+    background: #F5F4F3;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    margin-bottom: 0.7rem;
+    overflow: hidden;
+  }
+  .stack-head {
+    display: flex; align-items: center; justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 0.5rem 0.75rem;
+    padding: 0.65rem 0.9rem;
+    cursor: pointer;
+    user-select: none;
+  }
+  .stack-head:hover { background: rgba(51,65,61,0.04); }
+  .stack-card.expanded .stack-head { border-bottom: 1px solid var(--border); }
+  .stack-left { display: flex; align-items: center; gap: 0.6rem; min-width: 0; flex-wrap: wrap; }
+  .chevron {
+    display: inline-block; color: var(--muted); font-size: 0.7rem;
+    transition: transform 0.15s ease; flex-shrink: 0;
+  }
+  .stack-card.expanded .chevron { transform: rotate(90deg); }
+  .stack-name { font-weight: 650; font-size: 0.95rem; color: var(--text); }
+  .stack-summary { color: var(--muted); font-size: 0.78rem; }
+  .stack-actions { flex-shrink: 0; }
+  .stack-actions button { font-size: 0.72rem; padding: 0.3rem 0.55rem; }
+  .stack-body { display: none; overflow-x: auto; }
+  .stack-card.expanded .stack-body { display: block; }
+
+  table { width: 100%; border-collapse: collapse; min-width: 420px; }
+  th, td { text-align: left; padding: 0.5rem 0.9rem; font-size: 0.83rem; }
+  th { color: var(--muted); font-weight: 550; font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.04em; }
+  tbody tr { border-top: 1px solid var(--border); transition: background 0.12s ease; }
+  tbody tr:hover { background: rgba(51,65,61,0.035); }
+  .svc-name { color: var(--text); }
+  .image { color: var(--muted); font-size: 0.78rem; }
+  .node-badge { display: inline-block; background: var(--panel-2); border: 1px solid var(--border); border-radius: 5px; padding: 0.05rem 0.4rem; font-size: 0.7rem; color: var(--muted); margin-right: 0.2rem; }
+
+  .node-strip { display: flex; gap: 0.6rem; flex-wrap: wrap; margin-bottom: 1rem; }
+  .node-card { flex: 1 1 130px; background: #F5F4F3; border: 1px solid var(--border); border-radius: 10px; padding: 0.55rem 0.75rem; min-width: 0; }
+  .node-card .node-name { font-weight: 620; font-size: 0.82rem; display: flex; align-items: center; gap: 0.4rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--text); }
+  .node-card .node-dot { width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; }
+  .node-card .node-dot.ok { background: var(--ok); }
+  .node-card .node-dot.down { background: var(--danger); }
+  .node-tag { font-size: 0.62rem; text-transform: uppercase; letter-spacing: 0.03em; color: var(--internal); border: 1px solid rgba(79,128,88,0.35); border-radius: 4px; padding: 0.05rem 0.3rem; }
+  .node-stats { display: flex; gap: 0.7rem; margin-top: 0.4rem; font-size: 0.73rem; color: var(--muted); }
+  .node-stats b { color: var(--text); font-weight: 600; font-variant-numeric: tabular-nums; }
+
+  .pill {
+    display: inline-flex; align-items: center; gap: 0.35rem;
+    padding: 0.18rem 0.55rem; border-radius: 999px;
+    font-size: 0.75rem; font-weight: 600; font-variant-numeric: tabular-nums;
+  }
+  .pill.up { background: rgba(79,128,88,0.14); color: var(--ok); }
+  .pill.down { background: rgba(110,114,113,0.14); color: var(--muted); }
+  .pill.mid { background: rgba(184,134,46,0.16); color: var(--warn); }
+  .pill .dotsm { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+
+  button {
+    background: #FBFAF9; color: var(--text); border: 1px solid var(--border);
+    border-radius: 7px; padding: 0.32rem 0.65rem; margin-right: 0.3rem;
+    font-size: 0.78rem; cursor: pointer; transition: all 0.12s ease;
+  }
+  button:hover { background: #F0EEED; border-color: #B9B4B2; }
+  button.primary { border-color: rgba(79,128,88,0.4); color: var(--internal); }
+  button.primary:hover { background: rgba(79,128,88,0.08); }
+  button.start { border-color: rgba(79,128,88,0.4); color: var(--ok); }
+  button.start:hover { background: rgba(79,128,88,0.08); }
+  button.stop { border-color: rgba(178,58,58,0.4); color: var(--danger); }
+  button.stop:hover { background: rgba(178,58,58,0.08); }
+  button.restart { border-color: rgba(184,134,46,0.4); color: var(--warn); }
+  button.restart:hover { background: rgba(184,134,46,0.08); }
+  button.danger { border-color: rgba(178,58,58,0.4); color: var(--danger); }
+  button.danger:hover { background: rgba(178,58,58,0.08); }
+  button:disabled, button:disabled:hover {
+    opacity: 0.4; cursor: not-allowed;
+    background: #FBFAF9; border-color: var(--border); color: var(--muted);
+  }
+
+  .deploy-box {
+    background: var(--panel);
+    border: 1px solid var(--border); border-radius: var(--radius);
+    padding: 1.3rem 1.5rem; max-width: 680px; box-shadow: 0 6px 18px -12px rgba(51,65,61,0.35);
+  }
+  .deploy-box .title { font-weight: 650; margin-bottom: 0.8rem; font-size: 0.95rem; color: var(--text); }
+  select, input[type=text] {
+    background: #FBFAF9; color: var(--text); border: 1px solid var(--border);
+    border-radius: 7px; padding: 0.4rem 0.55rem; margin-right: 0.5rem; font-size: 0.83rem;
+  }
+  select:focus, input:focus { outline: none; border-color: var(--internal); }
+
+  #log {
+    white-space: pre-wrap; background: #FBFAF9; border: 1px solid var(--border);
+    border-radius: 10px; padding: 0.85rem 1rem; font-size: 0.78rem;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    max-height: 240px; overflow-y: auto; margin-top: 1.25rem; color: #5A5754;
+  }
+  .status-line { display: flex; align-items: center; gap: 0.4rem; color: var(--muted); font-size: 0.75rem; margin-top: 0.6rem; }
+  .pulse { width: 6px; height: 6px; border-radius: 50%; background: var(--ok); animation: pulse 2s infinite; }
+  @keyframes pulse { 0%,100% { opacity: 1; } 50% { opacity: 0.3; } }
+  .empty { color: var(--muted); font-size: 0.85rem; padding: 0.6rem 0.9rem; }
+</style>
+</head>
+<body>
+<header>
+  <h1>stackCTL</h1>
+  <div class="sub">Internal Docker management system</div>
+</header>
+
+<div id="clusters"></div>
+
+<div class="deploy-box">
+  <div class="title">Deploy / update a stack</div>
+  <select id="deployCluster">
+    <option value="internal">docker-internal</option>
+    <option value="dmz">docker-dmz</option>
+  </select>
+  <select id="deployFile"></select>
+  <input type="text" id="deployStackName" placeholder="stack name">
+  <button class="primary" onclick="deployStack()">Deploy</button>
+</div>
+
+<div id="log"></div>
+<div class="status-line"><span class="pulse"></span><span id="statusLine">watching&hellip;</span></div>
+
+<script>
+const CLUSTERS = ['internal', 'dmz'];
+const LABELS = { internal: 'docker-internal', dmz: 'docker-dmz' };
+const POLL_MS = 10000;
+const lastSnapshot = {};
+const nodeSnapshot = {};
+const expanded = new Set();
+let pollTimer = null;
+
+// Everything rendered via innerHTML goes through esc() -- docker error text in
+// particular can contain arbitrary characters.
+function esc(v) {
+  return String(v ?? '').replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
+}
+
+function domId(key) {
+  return `stack-${key.replace(/[^a-zA-Z0-9]/g, '_')}`;
+}
+
+function toggleStack(key) {
+  if (expanded.has(key)) expanded.delete(key);
+  else expanded.add(key);
+  const el = document.getElementById(domId(key));
+  if (el) el.classList.toggle('expanded');
+}
+
+function log(msg) {
+  const el = document.getElementById('log');
+  const ts = new Date().toLocaleTimeString();
+  el.textContent = `[${ts}] ${msg}\n` + el.textContent;
+}
+
+// Never throws: network failures and non-JSON responses (e.g. a proxy error
+// page) come back as {error, ok:false} so one bad call can't stall polling.
+async function api(path, opts) {
+  try {
+    const res = await fetch(path, opts);
+    const text = await res.text();
+    try { return JSON.parse(text); }
+    catch { return { ok: false, error: `HTTP ${res.status}`, output: `HTTP ${res.status}` }; }
+  } catch (e) {
+    return { ok: false, error: e.message, output: e.message };
+  }
+}
+
+async function loadCompose() {
+  const data = await api('/api/compose-files');
+  const sel = document.getElementById('deployFile');
+  sel.innerHTML = '';
+  (data.files || []).forEach(f => {
+    const opt = document.createElement('option');
+    opt.value = f; opt.textContent = f;
+    sel.appendChild(opt);
+  });
+  suggestStackName();
+}
+
+// Compose files live at <stack>/<stack>_YYYYMMDD.yml, so the directory is the
+// stack name. Only fill the box if the user hasn't typed their own.
+let autoStackName = '';
+function suggestStackName() {
+  const input = document.getElementById('deployStackName');
+  const file = document.getElementById('deployFile').value;
+  if (!file || (input.value && input.value !== autoStackName)) return;
+  autoStackName = file.split('/')[0];
+  input.value = autoStackName;
+}
+
+function replicaPill(svc) {
+  let cls = 'up';
+  if (svc.Desired === 0) cls = 'down';
+  else if (svc.Running !== svc.Desired) cls = 'mid';
+  return `<span class="pill ${cls}"><span class="dotsm"></span>${esc(svc.Replicas)}</span>`;
+}
+
+function aggregateStatus(services) {
+  if (!services || services.length === 0) return {cls: 'down', label: 'empty'};
+  const stopped = services.filter(s => s.Desired === 0).length;
+  if (stopped === services.length) return {cls: 'down', label: 'stopped'};
+  if (services.some(s => s.Running !== s.Desired)) return {cls: 'mid', label: 'transitioning'};
+  // Some services up, some deliberately stopped -- e.g. after a per-service
+  // stop or a half-failed stack start. Both stack buttons stay enabled.
+  if (stopped > 0) return {cls: 'mid', label: 'partial'};
+  return {cls: 'up', label: 'running'};
+}
+
+function fmtPct(v) {
+  return (v === null || v === undefined) ? '&ndash;' : `${v}%`;
+}
+
+function renderNodeStrip(c, data) {
+  const box = document.getElementById(`nodestrip-${c}`);
+  if (!box) return;
+  if (data.error) {
+    box.innerHTML = `<div class="cluster-error">${esc(data.error)}</div>`;
+    return;
+  }
+  let html = '';
+  for (const n of (data.nodes || [])) {
+    const m = n.metrics || {};
+    const healthy = n.Status === 'Ready' && n.Availability === 'Active';
+    const isLeader = n.ManagerStatus === 'Leader';
+    // DMZ figures are summed from `docker stats` (containers only), not host-wide.
+    const approx = m.approx ? '~' : '';
+    const approxTitle = m.approx ? ' title="Sum of container usage (docker stats), not host-wide"' : '';
+    html += `<div class="node-card">
+      <div class="node-name">
+        <span class="node-dot ${healthy ? 'ok' : 'down'}"></span>${esc(n.Hostname)}
+        ${isLeader ? '<span class="node-tag">leader</span>' : ''}
+      </div>
+      <div class="node-stats"${approxTitle}>
+        ${m.error
+          ? `<span>${esc(m.error)}</span>`
+          : `${m.load1 !== undefined ? `<span>load <b>${m.load1 ?? '&ndash;'}</b></span>` : ''}
+             ${m.containers != null ? `<span>ctr <b>${m.containers}</b></span>` : ''}
+             <span>cpu <b>${approx}${fmtPct(m.cpu_used_pct)}</b></span>
+             <span>mem <b>${approx}${fmtPct(m.mem_used_pct)}</b>${m.mem_total_gb ? ` / ${m.mem_total_gb}G` : ''}</span>`}
+      </div>
+    </div>`;
+  }
+  box.innerHTML = html || '<div class="empty">No node data.</div>';
+}
+
+function renderCluster(c, data) {
+  const box = document.getElementById(`stacklist-${c}`);
+  let html = '';
+
+  if (data.error) {
+    html += `<div class="cluster-error">${esc(data.error)}</div>`;
+  } else if (!data.stacks || data.stacks.length === 0) {
+    html += `<div class="empty">No stacks running.</div>`;
+  } else {
+    for (const s of data.stacks) {
+      // Stack/service names are validated server-side to [A-Za-z0-9_.-], so
+      // they're safe inside the inline onclick string literals below.
+      const key = `${c}:${s.Name}`;
+      const isExpanded = expanded.has(key);
+      const agg = aggregateStatus(s.services);
+      const count = (s.services || []).length;
+      html += `<div class="stack-card${isExpanded ? ' expanded' : ''}" id="${domId(key)}">
+        <div class="stack-head" onclick="toggleStack('${esc(key)}')">
+          <span class="stack-left">
+            <span class="chevron">&#9656;</span>
+            <span class="stack-name">${esc(s.Name)}</span>
+            <span class="pill ${agg.cls}"><span class="dotsm"></span>${agg.label}</span>
+            <span class="stack-summary">${count} service${count === 1 ? '' : 's'}</span>
+          </span>
+          <span class="stack-actions">
+            <button class="start" ${agg.label === 'running' ? 'disabled' : ''} onclick="event.stopPropagation(); startStack('${c}','${esc(s.Name)}')">&#9654; Start stack</button>
+            <button class="stop" ${agg.label === 'stopped' ? 'disabled' : ''} onclick="event.stopPropagation(); stopStack('${c}','${esc(s.Name)}')">&#9209; Stop stack</button>
+            <button class="danger" onclick="event.stopPropagation(); removeStack('${c}','${esc(s.Name)}')">&#10005; Remove</button>
+          </span>
+        </div>
+        ${s.services_error ? `<div class="cluster-error">${esc(s.services_error)}</div>` : ''}
+        <div class="stack-body">
+        <table><thead><tr><th>Service</th><th>Node</th><th>Mode</th><th>Replicas</th><th>Image</th><th></th></tr></thead><tbody>`;
+      for (const svc of (s.services || [])) {
+        const nodes = svc.Nodes && svc.Nodes.length
+          ? svc.Nodes.map(n => `<span class="node-badge">${esc(n)}</span>`).join('')
+          : '<span class="node-badge">&ndash;</span>';
+        const svcStopped = svc.Desired === 0;
+        html += `<tr>
+          <td class="svc-name">${esc(svc.Name)}</td>
+          <td>${nodes}</td>
+          <td>${esc(svc.Mode)}</td>
+          <td>${replicaPill(svc)}</td>
+          <td class="image">${esc(svc.Image)}</td>
+          <td>
+            <button class="stop" ${svcStopped ? 'disabled' : ''} onclick="scaleService('${c}','${esc(svc.Name)}',0)">Stop</button>
+            <button class="start" ${svcStopped ? '' : 'disabled'} onclick="scaleService('${c}','${esc(svc.Name)}',null)">Start</button>
+            <button class="restart" ${svcStopped ? 'disabled' : ''} onclick="restartService('${c}','${esc(svc.Name)}')">Restart</button>
+          </td>
+        </tr>`;
+      }
+      html += `</tbody></table></div></div>`;
+    }
+  }
+  box.innerHTML = html;
+}
+
+async function refreshCluster(c) {
+  const [nodeData, data] = await Promise.all([api(`/api/nodes/${c}`), api(`/api/stacks/${c}`)]);
+  const nodeSnap = JSON.stringify(nodeData);
+  if (nodeSnapshot[c] !== nodeSnap) {
+    nodeSnapshot[c] = nodeSnap;
+    renderNodeStrip(c, nodeData);
+  }
+  const snap = JSON.stringify(data);
+  if (lastSnapshot[c] !== snap) {
+    lastSnapshot[c] = snap;
+    renderCluster(c, data);
+  }
+}
+
+// Chained setTimeout rather than setInterval: a slow DMZ round-trip can't
+// stack up overlapping polls, and an action can trigger an immediate refresh
+// that resets the schedule.
+async function loadClusters() {
+  clearTimeout(pollTimer);
+  const container = document.getElementById('clusters');
+  if (!container.dataset.init) {
+    container.innerHTML = CLUSTERS.map(c => `
+      <div class="cluster ${c}" id="cluster-${c}">
+        <div class="cluster-head"><span class="dot"></span><h2>${LABELS[c]}</h2></div>
+        <div class="node-strip" id="nodestrip-${c}"><div class="empty">Loading nodes&hellip;</div></div>
+        <div class="stack-list" id="stacklist-${c}"><div class="empty">Loading&hellip;</div></div>
+      </div>`).join('');
+    container.dataset.init = '1';
+  }
+  try {
+    await Promise.all(CLUSTERS.map(refreshCluster));
+    document.getElementById('statusLine').textContent = `last checked ${new Date().toLocaleTimeString()}`;
+  } finally {
+    pollTimer = setTimeout(loadClusters, POLL_MS);
+  }
+}
+
+async function action(label, cluster, path, body) {
+  log(`${label}...`);
+  const data = await api(path, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
+  log(`${data.ok ? '' : 'FAILED: '}${data.output || (data.ok ? 'ok' : 'failed')}`);
+  lastSnapshot[cluster] = null;
+  loadClusters();
+}
+
+function scaleService(cluster, service, replicas) {
+  const verb = replicas === 0 ? 'stopping' : 'starting';
+  return action(`${verb} ${service} (${cluster})`, cluster, '/api/scale', {cluster, service, replicas});
+}
+
+function restartService(cluster, service) {
+  return action(`restarting ${service} (${cluster})`, cluster, '/api/restart', {cluster, service});
+}
+
+function stopStack(cluster, stack) {
+  if (!confirm(`Stop every service in "${stack}" on ${cluster}? Replica counts are saved so "Start stack" can restore them.`)) return;
+  return action(`stopping stack ${stack} (${cluster})`, cluster, '/api/stack/stop', {cluster, stack});
+}
+
+function startStack(cluster, stack) {
+  return action(`starting stack ${stack} (${cluster})`, cluster, '/api/stack/start', {cluster, stack});
+}
+
+function removeStack(cluster, stack) {
+  if (!confirm(`Remove stack "${stack}" on ${cluster}? This tears down every service in it.`)) return;
+  return action(`removing stack ${stack} (${cluster})`, cluster, '/api/remove', {cluster, stack});
+}
+
+function deployStack() {
+  const cluster = document.getElementById('deployCluster').value;
+  const file = document.getElementById('deployFile').value;
+  const stack = document.getElementById('deployStackName').value.trim();
+  if (!stack) { alert('stack name required'); return; }
+  if (!confirm(`Deploy ${file} as "${stack}" on ${LABELS[cluster]}?`)) return;
+  return action(`deploying ${file} as ${stack} (${cluster})`, cluster, '/api/deploy', {cluster, stack, file});
+}
+
+document.getElementById('deployFile').addEventListener('change', suggestStackName);
+loadCompose();
+loadClusters();
+</script>
+</body>
+</html>
