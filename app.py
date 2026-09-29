@@ -175,7 +175,7 @@ def get_service_nodes_bulk(cluster, service_names):
 
 
 def parse_node_exporter_metrics(text):
-    values = {"load1": None, "mem_total": None, "mem_avail": None}
+    values = {"load1": None, "mem_total": None, "mem_avail": None, "boot_time": None, "now": None}
     cpu_idle = 0.0
     cpu_total = 0.0
     for line in text.splitlines():
@@ -187,6 +187,10 @@ def parse_node_exporter_metrics(text):
             values["mem_total"] = float(line.split()[-1])
         elif line.startswith("node_memory_MemAvailable_bytes "):
             values["mem_avail"] = float(line.split()[-1])
+        elif line.startswith("node_boot_time_seconds "):
+            values["boot_time"] = float(line.split()[-1])
+        elif line.startswith("node_time_seconds "):
+            values["now"] = float(line.split()[-1])
         elif line.startswith("node_cpu_seconds_total{"):
             m = re.search(r'mode="([^"]+)"\}\s+([0-9.eE+-]+)', line)
             if m:
@@ -199,7 +203,7 @@ def parse_node_exporter_metrics(text):
     return values
 
 
-def get_internal_node_metrics(hostname, ip):
+def get_internal_node_metrics(hostname, ip, cluster="internal"):
     try:
         with urllib.request.urlopen(f"http://{ip}:9100/metrics", timeout=4) as resp:
             text = resp.read().decode()
@@ -207,13 +211,18 @@ def get_internal_node_metrics(hostname, ip):
         return {"error": str(e)}
 
     parsed = parse_node_exporter_metrics(text)
-    result = {"load1": parsed["load1"], "cpu_used_pct": None, "mem_used_pct": None, "mem_total_gb": None}
+    result = {"load1": parsed["load1"], "cpu_used_pct": None, "mem_used_pct": None, "mem_total_gb": None,
+              "uptime_s": None}
+
+    # node_time - boot_time (both from the host) so clock skew vs. this container can't skew it.
+    if parsed["boot_time"] and parsed["now"]:
+        result["uptime_s"] = int(parsed["now"] - parsed["boot_time"])
 
     if parsed["mem_total"] and parsed["mem_avail"] is not None:
         result["mem_used_pct"] = round(100 * (1 - parsed["mem_avail"] / parsed["mem_total"]), 1)
         result["mem_total_gb"] = round(parsed["mem_total"] / (1024 ** 3), 1)
 
-    key = ("internal", hostname)
+    key = (cluster, hostname)
     prev = _cpu_cache.get(key)
     _cpu_cache[key] = (time.time(), parsed["cpu_idle"], parsed["cpu_total"])
     if prev:
@@ -226,9 +235,13 @@ def get_internal_node_metrics(hostname, ip):
 
 
 def get_dmz_node_metrics(hostname, ip):
-    """DMZ nodes aren't reachable on :9100 (only :2376 is allowed through
-    gw-3600), so these are container-level sums from `docker stats`, not true
-    host figures -- flagged with approx=True so the UI can say so."""
+    """Prefer node-exporter on :9100 (real host figures + uptime). If it isn't
+    reachable (port closed on gw-3600 / exporter not deployed), fall back to
+    container-level sums from `docker stats` over :2376 -- not true host
+    figures, flagged with approx=True so the UI can say so."""
+    m = get_internal_node_metrics(hostname, ip, cluster="dmz")
+    if "error" not in m:
+        return m
     host = f"tcp://{ip}:2376"
     result = {"cpu_used_pct": None, "mem_used_pct": None, "mem_total_gb": None,
               "containers": None, "approx": True}
