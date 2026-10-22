@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>stackCTL</title>
-<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23E2E2E2'/%3E%3Crect x='14' y='16' width='36' height='9' rx='4' fill='%234F8058'/%3E%3Crect x='18' y='28' width='28' height='9' rx='4' fill='%23B8862E'/%3E%3Crect x='22' y='40' width='20' height='9' rx='4' fill='%23B4694B'/%3E%3C/svg%3E">
+<link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='favicon.svg') }}">
 <style>
   :root {
     --bg: #E2E2E2;
@@ -262,7 +262,7 @@ async function loadCompose() {
   suggestStackName();
 }
 
-// Compose files live at <stack>/<stack>_YYYYMMDD.yml, so the directory is the
+// Compose files live at <dir>/<stack>.yml; the directory is usually the
 // stack name. Only fill the box if the user hasn't typed their own.
 let autoStackName = '';
 function suggestStackName() {
