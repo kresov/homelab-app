@@ -5,8 +5,10 @@ import time
 import threading
 import subprocess
 import urllib.request
+from urllib.parse import urlsplit
 from concurrent.futures import ThreadPoolExecutor
 
+import yaml
 from flask import Flask, jsonify, request, render_template
 
 app = Flask(__name__)
@@ -89,6 +91,13 @@ DOCKER_SCOPE_RE = re.compile(r"/docker-([0-9a-f]{64})\.scope$")
 _cid_map = {}
 _cid_lock = threading.Lock()
 CID_MAP_MIN_REFRESH_S = 20
+
+# Traefik file-provider configs per cluster (relative to CONFIGS_ROOT). Backend
+# URLs there name the Swarm service directly, e.g. http://monitoring_grafana:3000.
+TRAEFIK_DYNAMIC_DIRS = {"internal": "proxy-int/dynamic", "dmz": "proxy-ext/dynamic"}
+HOST_RULE_RE = re.compile(r"Host\(\s*`([^`]+)`\s*\)")
+_traefik_cache = {}  # cluster -> (mtimes_signature, routes)
+_traefik_lock = threading.Lock()
 
 
 def run_docker(cluster, args, timeout=20, host=None):
@@ -199,6 +208,141 @@ def get_service_nodes_bulk(cluster, service_names):
         p = match_prefix(task.get("Name", ""), prefixes)
         if p and node and node not in result[p[:-1]]:
             result[p[:-1]].append(node)
+    return result
+
+
+def _add_route(routes, target, host, port, https):
+    lst = routes.setdefault(target, [])
+    for r in lst:
+        if r["host"] == host and r["port"] == port:
+            r["https"] = r["https"] or https
+            return
+    lst.append({"host": host, "port": port, "https": https})
+
+
+def _router_is_https(router):
+    eps = router.get("entryPoints") or router.get("entrypoints") or []
+    return "tls" in router or "websecure" in eps
+
+
+def traefik_file_routes(cluster):
+    """Swarm service name -> [{host, port, https}] from the proxy's dynamic
+    YAML files. Re-parsed only when a file changes. Routes whose backend is
+    an IP (Plex, Home Assistant, ...) simply don't match any service."""
+    rel = TRAEFIK_DYNAMIC_DIRS.get(cluster)
+    d = os.path.join(CONFIGS_ROOT, rel) if rel else None
+    if not d or not os.path.isdir(d):
+        return {}
+    files = sorted(os.path.join(d, f) for f in os.listdir(d) if f.endswith((".yml", ".yaml")))
+    try:
+        sig = tuple((f, os.path.getmtime(f)) for f in files)
+    except OSError:
+        sig = None
+    with _traefik_lock:
+        cached = _traefik_cache.get(cluster)
+        if cached and sig is not None and cached[0] == sig:
+            return cached[1]
+
+        docs = []
+        for f in files:
+            try:
+                with open(f) as fh:
+                    doc = yaml.safe_load(fh)
+                if isinstance(doc, dict) and isinstance(doc.get("http"), dict):
+                    docs.append(doc["http"])
+            except (OSError, yaml.YAMLError):
+                continue
+
+        # Routers may reference services from another file, so collect all
+        # services first: name -> [(target_service, port)].
+        backends = {}
+        for http in docs:
+            for name, svc in (http.get("services") or {}).items():
+                servers = ((svc or {}).get("loadBalancer") or {}).get("servers") or []
+                for srv in servers:
+                    try:
+                        u = urlsplit(str((srv or {}).get("url", "")))
+                        port = u.port or (443 if u.scheme == "https" else 80)
+                    except ValueError:
+                        continue
+                    if u.hostname:
+                        backends.setdefault(name, []).append((u.hostname, port))
+
+        routes = {}
+        for http in docs:
+            for router in (http.get("routers") or {}).values():
+                router = router or {}
+                hosts = HOST_RULE_RE.findall(str(router.get("rule", "")))
+                svc_name = str(router.get("service", "")).split("@")[0]
+                for target, port in backends.get(svc_name, []):
+                    for h in hosts:
+                        _add_route(routes, target, h, port, _router_is_https(router))
+        _traefik_cache[cluster] = (sig, routes)
+        return routes
+
+
+def traefik_label_routes(labels):
+    """[{host, port, https}] from a service's own traefik.* deploy labels."""
+    if not labels or str(labels.get("traefik.enable", "true")).lower() == "false":
+        return []
+    routers, ports = {}, []
+    for k, v in labels.items():
+        parts = k.split(".")
+        if len(parts) >= 5 and parts[:3] == ["traefik", "http", "routers"]:
+            r = routers.setdefault(parts[3], {"hosts": [], "https": False})
+            if parts[4] == "rule":
+                r["hosts"] += HOST_RULE_RE.findall(v)
+            elif parts[4] == "entrypoints" and "websecure" in v:
+                r["https"] = True
+            elif parts[4] == "tls" and v.lower() != "false":  # tls=true or tls.certresolver=...
+                r["https"] = True
+        elif k.startswith("traefik.http.services.") and k.endswith(".loadbalancer.server.port"):
+            try:
+                ports.append(int(v))
+            except ValueError:
+                pass
+    port = ports[0] if ports else None
+    out = {}
+    for r in routers.values():
+        for h in r["hosts"]:
+            _add_route(out, "x", h, port, r["https"])
+    return out.get("x", [])
+
+
+def get_service_ports_bulk(cluster, service_names):
+    """service name -> {"published": [...], "routes": [...]}. One `service
+    inspect` for all services. Published ports include host-mode ones, which
+    `service ls` leaves out."""
+    result = {n: {"published": [], "routes": []} for n in service_names}
+    if not service_names:
+        return result
+    fmt = '{"n":{{json .Spec.Name}},"p":{{json .Endpoint.Ports}},"sp":{{json .Spec.EndpointSpec}},"l":{{json .Spec.Labels}}}'
+    ok, out, _ = run_docker(cluster, ["service", "inspect", *service_names, "--format", fmt], timeout=15)
+    file_routes = traefik_file_routes(cluster)
+    for line in out.splitlines() if out else []:
+        try:
+            d = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        name = d.get("n")
+        if name not in result:
+            continue
+        ports = d.get("p") or ((d.get("sp") or {}).get("Ports")) or []
+        seen = set()
+        for p in ports:
+            key = (p.get("PublishedPort"), p.get("TargetPort"), p.get("Protocol"), p.get("PublishMode"))
+            if key in seen:
+                continue
+            seen.add(key)
+            result[name]["published"].append({
+                "published": p.get("PublishedPort"), "target": p.get("TargetPort"),
+                "protocol": p.get("Protocol") or "tcp", "mode": p.get("PublishMode") or "ingress",
+            })
+        routes = list(file_routes.get(name, []))
+        for r in traefik_label_routes(d.get("l")):
+            if not any(x["host"] == r["host"] for x in routes):
+                routes.append(r)
+        result[name]["routes"] = sorted(routes, key=lambda r: r["host"])
     return result
 
 
@@ -567,10 +711,16 @@ def api_stacks(cluster):
         return jsonify({"error": err}), 502
 
     all_service_names = [svc["Name"] for s in stacks for svc in s["services"]]
-    nodes_by_service = get_service_nodes_bulk(cluster, all_service_names)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        f_nodes = pool.submit(get_service_nodes_bulk, cluster, all_service_names)
+        f_ports = pool.submit(get_service_ports_bulk, cluster, all_service_names)
+        nodes_by_service, ports_by_service = f_nodes.result(), f_ports.result()
     for s in stacks:
         for svc in s["services"]:
             svc["Nodes"] = nodes_by_service.get(svc["Name"], [])
+            p = ports_by_service.get(svc["Name"], {})
+            svc["Published"] = p.get("published", [])
+            svc["Routes"] = p.get("routes", [])
     return jsonify({"stacks": stacks})
 
 

@@ -445,6 +445,14 @@
   tbody tr.match .svc-name { font-weight: 650; }
   .svc-name { overflow-wrap: break-word; font-weight: 550; }
   .image { color: var(--muted); font-size: 0.8rem; overflow-wrap: break-word; }
+  .ports { font-size: 0.75rem; line-height: 1.3; }
+  .ports .p-row { white-space: nowrap; }
+  .ports a { color: var(--text); text-decoration: none; border-bottom: 1px dotted var(--muted); }
+  .ports a:hover { border-bottom-style: solid; }
+  .ports .p-tgt, .ports .p-mode { color: var(--muted); font-variant-numeric: tabular-nums; }
+  .ports .p-pub { display: inline-block; font-variant-numeric: tabular-nums; border: 1px solid var(--border); border-radius: 4px;
+                  padding: 0 0.3rem; margin: 0.1rem 0.2rem 0.1rem 0; background: var(--panel-2); white-space: nowrap; }
+  .ports-inline { display: none; margin-top: 0.2rem; font-weight: 400; }
   .usage { white-space: nowrap; font-variant-numeric: tabular-nums; font-size: 0.78rem; line-height: 1.25; }
   .usage .u-mem { color: var(--muted); }
   .usage .u-hot { color: var(--danger-text); font-weight: 600; }
@@ -465,8 +473,12 @@
     font-size: 0.68rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.03em; white-space: nowrap;
     color: var(--muted); border: 1px solid var(--border); border-radius: 4px; padding: 0 0.3rem; margin-left: 0.2rem;
   }
-  @container (max-width: 520px) {
+  @container (max-width: 760px) {
     .col-image { display: none; }
+  }
+  @container (max-width: 560px) {
+    .col-ports { display: none; }
+    .ports-inline { display: block; }
     th, td { padding: 0.45rem 0.6rem; }
   }
   .nodes-inline { display: none; margin-top: 0.2rem; }
@@ -850,6 +862,30 @@ function usageCell(c, svc) {
   return `<td class="usage" title="${esc(title)}"><div class="${u.cpu_pct >= 90 ? 'u-hot' : ''}">${fmtCpu(u.cpu_pct)}</div><div class="u-mem">${fmtBytes(u.mem_bytes)}</div></td>`;
 }
 
+// Traefik hostnames (linked) with the container port they hit, then published
+// ports. tcp+udp on the same port pair collapse into one badge.
+function portsHtml(svc) {
+  const rows = [];
+  for (const r of svc.Routes || []) {
+    const url = `${r.https ? 'https' : 'http'}://${r.host}`;
+    rows.push(`<div class="p-row"><a href="${esc(url)}" target="_blank" rel="noopener" title="Traefik route${r.port ? ` to container port ${esc(r.port)}` : ''}">${esc(r.host)}</a>${r.port ? `<span class="p-tgt"> &rarr; ${esc(r.port)}</span>` : ''}</div>`);
+  }
+  const merged = new Map();
+  for (const p of svc.Published || []) {
+    const k = `${p.published}|${p.target}|${p.mode}`;
+    if (merged.has(k)) merged.get(k).protos.push(p.protocol);
+    else merged.set(k, { ...p, protos: [p.protocol] });
+  }
+  const pubs = [...merged.values()].map(p => {
+    const nums = p.published === p.target ? `${p.published}` : `${p.published}&rarr;${p.target}`;
+    const host = p.mode === 'host';
+    const title = host ? 'Published in host mode: only on the nodes running this service' : 'Published on every node via the ingress mesh';
+    return `<span class="p-pub" title="${title}">${nums}/${esc(p.protos.join('+'))}${host ? ' <span class="p-mode">host</span>' : ''}</span>`;
+  });
+  if (pubs.length) rows.push(`<div>${pubs.join('')}</div>`);
+  return rows.join('');
+}
+
 function stackUsage(c, services) {
   const all = S.usage[c];
   if (!all) return '';
@@ -999,7 +1035,9 @@ function renderStacks(c) {
   if (data.length === 0) { box.innerHTML = '<div class="empty">No stacks deployed.</div>'; return; }
 
   const q = filterQ;
-  const svcMatches = svc => !!q && (svc.Name.toLowerCase().includes(q) || (svc.Image || '').toLowerCase().includes(q));
+  const svcMatches = svc => !!q && (svc.Name.toLowerCase().includes(q) || (svc.Image || '').toLowerCase().includes(q)
+    || (svc.Routes || []).some(r => r.host.toLowerCase().includes(q) || String(r.port) === q)
+    || (svc.Published || []).some(p => String(p.published) === q || String(p.target) === q));
   let rows = data.map(s => ({ s, agg: aggregateStatus(s.services), key: `${c}:${s.Name}` }));
 
   // A stack that starts misbehaving on its own opens once so the failing service
@@ -1061,7 +1099,7 @@ function renderStacks(c) {
       </div>
       ${s.services_error ? `<div class="cluster-error">${esc(s.services_error)}</div>` : ''}
       <div class="stack-body" id="${id}-body">
-      <table><thead><tr><th>Service</th><th class="col-node">Node</th><th>Replicas</th><th title="CPU (% of one core) / memory, summed over all tasks">Usage</th><th class="col-image">Image</th><th><span class="sr">Actions</span></th></tr></thead><tbody>`;
+      <table><thead><tr><th>Service</th><th class="col-node">Node</th><th>Replicas</th><th title="CPU (% of one core) / memory, summed over all tasks">Usage</th><th class="col-ports" title="Traefik hostnames (&rarr; container port) and published ports">Ports</th><th class="col-image">Image</th><th><span class="sr">Actions</span></th></tr></thead><tbody>`;
     for (const svc of services) {
       const nodes = svc.Nodes && svc.Nodes.length
         ? svc.Nodes.map(n => `<span class="node-badge">${esc(n)}</span>`).join('')
@@ -1074,11 +1112,13 @@ function renderStacks(c) {
         act, c, name: svc.Name, stack: s.Name, cls: kls, icon, label, title: `${label} ${svc.Name}`,
         disabled: rowLock || disabled, loading: svcAct === act,
       });
+      const ports = portsHtml(svc);
       html += `<tr${cls ? ` class="${cls}"` : ''}>
-        <td class="svc-name" title="${esc(svc.Name)} (${esc(svc.Mode)})">${esc(shortService(svc.Name, s.Name))}${svc.Mode === 'global' ? ' <span class="mode-tag">global</span>' : ''}<div class="nodes-inline">${nodes}</div></td>
+        <td class="svc-name" title="${esc(svc.Name)} (${esc(svc.Mode)})">${esc(shortService(svc.Name, s.Name))}${svc.Mode === 'global' ? ' <span class="mode-tag">global</span>' : ''}<div class="nodes-inline">${nodes}</div>${ports ? `<div class="ports ports-inline">${ports}</div>` : ''}</td>
         <td class="col-node">${nodes}</td>
         <td>${replicaPill(svc)}</td>
         ${usageCell(c, svc)}
+        <td class="ports col-ports">${ports || '<span class="p-tgt" title="No Traefik route or published port">&ndash;</span>'}</td>
         <td class="image col-image" title="${esc(svc.Image)}">${esc(shortImage(svc.Image))}</td>
         <td class="svc-actions">
           ${b('svc-stop', 'stop', '&#9632;', 'Stop', stopped)}
