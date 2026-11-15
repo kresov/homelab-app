@@ -432,7 +432,7 @@
   .stack-name { font-weight: 650; font-size: 0.95rem; }
   .stack-summary { color: var(--muted); font-size: 0.8rem; }
   .stack-summary .bad { color: var(--danger-text); font-weight: 600; }
-  /* Service count beside the status pill; tooltip carries the wording. */
+  /* Badge beside the status pill; only the red unhealthy-count variant is used. */
   .svc-count {
     display: inline-flex; align-items: center; justify-content: center; min-width: 1.35rem; height: 1.35rem;
     padding: 0 0.3rem; border-radius: 5px; box-sizing: border-box;
@@ -448,7 +448,7 @@
      chips line up in a column across stacks. */
   .stack-usage { display: inline-flex; gap: 0.3rem; margin-left: auto; flex-shrink: 0; }
   /* Keep name | chips | actions on one row; the name block wraps internally
-     (service count drops under the name) before the actions get pushed down. */
+     (status badges drop under the name) before the actions get pushed down. */
   .stack-head { flex-wrap: nowrap; }
   .stack-toggle { flex: 1 1 auto; }
   @container (max-width: 560px) {
@@ -1181,7 +1181,6 @@ function renderStacks(c) {
   let html = '';
   for (const { s, agg, key } of rows) {
     const services = s.services || [];
-    const count = services.length;
     const bad = services.filter(isUnhealthy).length;
     const nameHit = q && s.Name.toLowerCase().includes(q);
     const open = expanded.has(key) || (!!q && !nameHit);
@@ -1196,7 +1195,7 @@ function renderStacks(c) {
           <span class="chevron" aria-hidden="true">&#9656;</span>
           <span class="stack-name">${esc(s.Name)}</span>
           <span class="head-badges"><span class="pill ${agg.cls}"><span class="dotsm"></span>${agg.label}</span>
-          <span class="svc-count" title="${count} service${count === 1 ? '' : 's'}">${count}</span>${bad ? `<span class="svc-count bad" title="${bad} unhealthy service${bad === 1 ? '' : 's'}">${bad}&#8201;!</span>` : ''}</span>
+          ${bad ? `<span class="svc-count bad" title="${bad} unhealthy service${bad === 1 ? '' : 's'}">${bad}&#8201;!</span>` : ''}</span>
         </button>
         ${stackUsageChips(c, totals.get(s.Name), maxUse)}
         <div class="stack-actions">
