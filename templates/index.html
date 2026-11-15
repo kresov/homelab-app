@@ -7,16 +7,38 @@
 <title>stackCTL</title>
 <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='favicon.svg') }}">
 <script>
-  // Apply a saved light/dark choice before first paint so there's no flash.
-  try {
-    const t = JSON.parse(localStorage.getItem('stackctl.theme'));
-    if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t;
-  } catch {}
+  // Apply the saved palette and light/dark choice before first paint so there's
+  // no flash. "system" is resolved to light/dark here and kept in sync with the
+  // OS setting; the main script calls window.stackctlTheme.mode() on changes.
+  (function () {
+    const root = document.documentElement;
+    const get = k => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } };
+    const mq = window.matchMedia('(prefers-color-scheme: dark)');
+    let choice = get('stackctl.theme');
+    const resolve = () => {
+      root.dataset.mode = choice === 'light' || choice === 'dark' ? choice : (mq.matches ? 'dark' : 'light');
+    };
+    window.stackctlTheme = {
+      palettes: ['slate', 'sage', 'graphite'],
+      mode(c) { choice = c; resolve(); },
+      palette(p) { root.dataset.palette = this.palettes.includes(p) ? p : 'slate'; },
+    };
+    window.stackctlTheme.palette(get('stackctl.palette'));
+    resolve();
+    mq.addEventListener('change', resolve);
+  })();
 </script>
 <style>
-  /* "Slate + signal": cool neutrals; blue/violet are cluster identity only;
+  /* Palettes. The head script sets data-palette (slate|sage|graphite) and
+     data-mode (light|dark, already resolved from "system") on <html>; each
+     palette has one light and one dark block. Bare :root is the no-JS fallback.
+     Every block must define the same tokens. */
+  :root[data-mode="light"] { color-scheme: light; }
+  :root[data-mode="dark"] { color-scheme: dark; }
+
+  /* Slate + signal: cool neutrals; blue/violet are cluster identity only,
      green/amber/red are status only. */
-  :root {
+  :root, :root[data-palette="slate"][data-mode="light"] {
     --bg: #F3F5F8;
     --panel: #FFFFFF;
     --panel-2: #EEF1F5;
@@ -49,11 +71,7 @@
     --on-solid: #FFFFFF;
     --radius: 14px;
   }
-  /* Theme: follows the system unless the header switch pins data-theme on <html>.
-     The dark palette is listed twice (system-dark, and forced dark); keep both in sync. */
-  :root[data-theme="light"] { color-scheme: light; }
-  :root[data-theme="dark"] {
-    color-scheme: dark;
+  :root[data-palette="slate"][data-mode="dark"] {
     --bg: #0F1318;
     --panel: #181D24;
     --panel-2: #222933;
@@ -85,39 +103,138 @@
     --hover: rgba(255,255,255,0.045);
     --on-solid: #0F1318;
   }
-  @media (prefers-color-scheme: dark) {
-    :root:not([data-theme="light"]) {
-      --bg: #0F1318;
-      --panel: #181D24;
-      --panel-2: #222933;
-      --surface: #1D232B;
-      --control: #252C36;
-      --control-hover: #2E3642;
-      --border: #2B323C;
-      --border-strong: #465060;
-      --text: #E6EAF0;
-      --muted: #97A1AF;
-      --muted-rgb: 151,161,175;
-      --accent: #6EA4F4;
-      --accent-rgb: 110,164,244;
-      --accent-text: #8DB8F7;
-      --internal: #6EA4F4;
-      --internal-rgb: 110,164,244;
-      --dmz: #A98BEB;
-      --dmz-rgb: 169,139,235;
-      --ok: #4CC27E;
-      --ok-rgb: 76,194,126;
-      --ok-text: #6FD498;
-      --warn: #E5A53A;
-      --warn-rgb: 229,165,58;
-      --warn-text: #F0BC62;
-      --danger: #F0726A;
-      --danger-rgb: 240,114,106;
-      --danger-text: #F59089;
-      --shadow: rgba(0,0,0,0.6);
-      --hover: rgba(255,255,255,0.045);
-      --on-solid: #0F1318;
-    }
+  /* Refined sage: warm neutrals, sage internal, plum DMZ. Internal shares the
+     "healthy" green by design. */
+  :root[data-palette="sage"][data-mode="light"] {
+    --bg: #F1F0EC;
+    --panel: #FCFBF9;
+    --panel-2: #EFEDE8;
+    --surface: #F7F6F3;
+    --control: #FFFFFF;
+    --control-hover: #F0EEEA;
+    --border: #D8D4CD;
+    --border-strong: #BDB7AE;
+    --text: #25302C;
+    --muted: #565E5A;
+    --muted-rgb: 86,94,90;
+    --accent: #3F7A4D;
+    --accent-rgb: 63,122,77;
+    --accent-text: #32633E;
+    --internal: #3F7A4D;
+    --internal-rgb: 63,122,77;
+    --dmz: #8A4F7D;
+    --dmz-rgb: 138,79,125;
+    --ok: #3F7A4D;
+    --ok-rgb: 63,122,77;
+    --ok-text: #32633E;
+    --warn: #A8741A;
+    --warn-rgb: 168,116,26;
+    --warn-text: #7D540C;
+    --danger: #B23A3A;
+    --danger-rgb: 178,58,58;
+    --danger-text: #9A2E2E;
+    --shadow: rgba(37,48,44,0.28);
+    --hover: rgba(37,48,44,0.04);
+    --on-solid: #FFFFFF;
+  }
+  :root[data-palette="sage"][data-mode="dark"] {
+    --bg: #171A19;
+    --panel: #212524;
+    --panel-2: #2A2F2D;
+    --surface: #262B29;
+    --control: #2E3432;
+    --control-hover: #373E3B;
+    --border: #363C3A;
+    --border-strong: #505855;
+    --text: #E3E7E4;
+    --muted: #A3ACA8;
+    --muted-rgb: 163,172,168;
+    --accent: #7DB287;
+    --accent-rgb: 125,178,135;
+    --accent-text: #93C79D;
+    --internal: #7DB287;
+    --internal-rgb: 125,178,135;
+    --dmz: #C590B8;
+    --dmz-rgb: 197,144,184;
+    --ok: #7DB287;
+    --ok-rgb: 125,178,135;
+    --ok-text: #93C79D;
+    --warn: #D9A94F;
+    --warn-rgb: 217,169,79;
+    --warn-text: #E8C077;
+    --danger: #E06A6A;
+    --danger-rgb: 224,106,106;
+    --danger-text: #F08A8A;
+    --shadow: rgba(0,0,0,0.55);
+    --hover: rgba(255,255,255,0.04);
+    --on-solid: #141716;
+  }
+
+  /* Graphite + teal: ops-console look, designed dark-first; teal internal,
+     orange DMZ. */
+  :root[data-palette="graphite"][data-mode="light"] {
+    --bg: #F4F5F5;
+    --panel: #FFFFFF;
+    --panel-2: #ECEFEF;
+    --surface: #F8F9F9;
+    --control: #FFFFFF;
+    --control-hover: #ECEFEF;
+    --border: #D7DBDC;
+    --border-strong: #B7BEC0;
+    --text: #1D2426;
+    --muted: #5A6669;
+    --muted-rgb: 90,102,105;
+    --accent: #0E8577;
+    --accent-rgb: 14,133,119;
+    --accent-text: #0B6B60;
+    --internal: #0E8577;
+    --internal-rgb: 14,133,119;
+    --dmz: #C25E1B;
+    --dmz-rgb: 194,94,27;
+    --ok: #1F8A4C;
+    --ok-rgb: 31,138,76;
+    --ok-text: #17703D;
+    --warn: #A87400;
+    --warn-rgb: 168,116,0;
+    --warn-text: #7F5700;
+    --danger: #C7372F;
+    --danger-rgb: 199,55,47;
+    --danger-text: #A82A23;
+    --shadow: rgba(29,36,38,0.28);
+    --hover: rgba(29,36,38,0.04);
+    --on-solid: #FFFFFF;
+  }
+  :root[data-palette="graphite"][data-mode="dark"] {
+    --bg: #111416;
+    --panel: #1A1F22;
+    --panel-2: #232A2E;
+    --surface: #1F2528;
+    --control: #262D31;
+    --control-hover: #2F383D;
+    --border: #2E3538;
+    --border-strong: #48525A;
+    --text: #E4E8E9;
+    --muted: #93A0A3;
+    --muted-rgb: 147,160,163;
+    --accent: #2BB3A3;
+    --accent-rgb: 43,179,163;
+    --accent-text: #4FCDBD;
+    --internal: #2BB3A3;
+    --internal-rgb: 43,179,163;
+    --dmz: #F08A4B;
+    --dmz-rgb: 240,138,75;
+    --ok: #5CC98A;
+    --ok-rgb: 92,201,138;
+    --ok-text: #7DD8A3;
+    --warn: #E8B339;
+    --warn-rgb: 232,179,57;
+    --warn-text: #F2C760;
+    --danger: #F06A6A;
+    --danger-rgb: 240,106,106;
+    --danger-text: #F58C8C;
+    --shadow: rgba(0,0,0,0.6);
+    --hover: rgba(255,255,255,0.045);
+    --on-solid: #111416;
   }
 
   * { box-sizing: border-box; }
@@ -153,6 +270,20 @@
   .search input:not(:placeholder-shown) + kbd { display: none; }
   .toggle { display: inline-flex; align-items: center; gap: 0.4rem; font-size: 0.85rem; color: var(--muted); cursor: pointer; user-select: none; }
   .toggle input { accent-color: var(--warn); width: 1rem; height: 1rem; margin: 0; }
+  .palette-menu > summary {
+    display: inline-flex; align-items: center; gap: 0.45rem;
+    padding: 0.38rem 0.6rem; border-radius: 9px; font-size: 0.85rem;
+  }
+  .palette-menu .caret { color: var(--muted); font-size: 0.7rem; }
+  .sw { display: inline-flex; gap: 3px; flex-shrink: 0; }
+  .sw i { display: block; width: 10px; height: 10px; border-radius: 50%; box-shadow: inset 0 0 0 1px rgba(0,0,0,0.15); }
+  .palette-menu .menu-pop { min-width: 230px; }
+  .palette-menu .menu-pop button { gap: 0.65rem; padding: 0.5rem 0.6rem; }
+  .pal-text { display: flex; flex-direction: column; text-align: left; line-height: 1.3; }
+  .pal-text b { font-weight: 600; }
+  .pal-text small { color: var(--muted); font-size: 0.75rem; }
+  .palette-menu .menu-pop button[aria-checked="true"] { background: var(--hover); }
+  .palette-menu .menu-pop button[aria-checked="true"]::after { content: "\2713"; margin-left: auto; color: var(--accent-text); font-weight: 700; }
   .theme-switch {
     display: inline-flex; padding: 2px; gap: 2px;
     background: var(--panel-2); border: 1px solid var(--border); border-radius: 9px;
@@ -481,7 +612,27 @@
     <label class="toggle" title="Show only stacks that are transitioning or partially running">
       <input type="checkbox" id="problemsOnly"> Needs attention
     </label>
-    <div class="theme-switch" role="group" aria-label="Colour theme">
+    <details class="menu palette-menu" data-menu="palette">
+      <summary title="Colour scheme" aria-label="Colour scheme">
+        <span class="sw" aria-hidden="true"><i style="background:var(--internal)"></i><i style="background:var(--dmz)"></i><i style="background:var(--ok)"></i></span>
+        <span id="paletteName">Slate</span><span class="caret" aria-hidden="true">&#9662;</span>
+      </summary>
+      <div class="menu-pop" role="menu" aria-label="Colour scheme">
+        <button type="button" role="menuitemradio" data-palette-choice="slate" data-label="Slate">
+          <span class="sw" aria-hidden="true"><i style="background:#2F6FD0"></i><i style="background:#7A52C7"></i><i style="background:#1F8A4C"></i></span>
+          <span class="pal-text"><b>Slate + signal</b><small>Blue internal, violet DMZ</small></span>
+        </button>
+        <button type="button" role="menuitemradio" data-palette-choice="sage" data-label="Sage">
+          <span class="sw" aria-hidden="true"><i style="background:#3F7A4D"></i><i style="background:#8A4F7D"></i><i style="background:#A8741A"></i></span>
+          <span class="pal-text"><b>Refined sage</b><small>Sage internal, plum DMZ</small></span>
+        </button>
+        <button type="button" role="menuitemradio" data-palette-choice="graphite" data-label="Graphite">
+          <span class="sw" aria-hidden="true"><i style="background:#2BB3A3"></i><i style="background:#F08A4B"></i><i style="background:#5CC98A"></i></span>
+          <span class="pal-text"><b>Graphite + teal</b><small>Teal internal, orange DMZ</small></span>
+        </button>
+      </div>
+    </details>
+    <div class="theme-switch" role="group" aria-label="Light or dark">
       <button type="button" data-theme-choice="system" title="Follow system theme" aria-label="System theme">&#9680;</button>
       <button type="button" data-theme-choice="light" title="Light theme" aria-label="Light theme">&#9728;&#xFE0E;</button>
       <button type="button" data-theme-choice="dark" title="Dark theme" aria-label="Dark theme">&#9790;</button>
@@ -1155,15 +1306,40 @@ function init() {
   po.checked = problemsOnly;
   po.addEventListener('change', () => { problemsOnly = po.checked; store('stackctl.problemsOnly', problemsOnly); CLUSTERS.forEach(renderStacks); });
 
-  // Theme switch: "system" removes data-theme so the prefers-color-scheme rules apply.
-  const applyTheme = choice => {
-    if (choice === 'light' || choice === 'dark') document.documentElement.dataset.theme = choice;
-    else delete document.documentElement.dataset.theme;
+  // Light/dark switch and palette picker. The head script owns the actual
+  // data-mode / data-palette attributes (window.stackctlTheme); these only
+  // store the choice and keep the controls' pressed/checked state in sync.
+  const syncModeButtons = choice => {
     for (const b of document.querySelectorAll('[data-theme-choice]')) b.setAttribute('aria-pressed', b.dataset.themeChoice === choice);
   };
-  applyTheme(load('stackctl.theme', 'system'));
+  syncModeButtons(load('stackctl.theme', 'system'));
   for (const b of document.querySelectorAll('[data-theme-choice]')) {
-    b.addEventListener('click', () => { store('stackctl.theme', b.dataset.themeChoice); applyTheme(b.dataset.themeChoice); });
+    b.addEventListener('click', () => {
+      const choice = b.dataset.themeChoice;
+      store('stackctl.theme', choice);
+      window.stackctlTheme.mode(choice);
+      syncModeButtons(choice);
+    });
+  }
+
+  const syncPalette = () => {
+    const current = document.documentElement.dataset.palette;
+    for (const b of document.querySelectorAll('[data-palette-choice]')) {
+      const on = b.dataset.paletteChoice === current;
+      b.setAttribute('aria-checked', on);
+      if (on) $('paletteName').textContent = b.dataset.label;
+    }
+  };
+  syncPalette();
+  for (const b of document.querySelectorAll('[data-palette-choice]')) {
+    b.addEventListener('click', () => {
+      store('stackctl.palette', b.dataset.paletteChoice);
+      window.stackctlTheme.palette(b.dataset.paletteChoice);
+      syncPalette();
+      const menu = b.closest('details');
+      menu.open = false;
+      menu.querySelector('summary').focus();
+    });
   }
 
   document.addEventListener('keydown', e => {
