@@ -432,6 +432,35 @@
   .stack-name { font-weight: 650; font-size: 0.95rem; }
   .stack-summary { color: var(--muted); font-size: 0.8rem; }
   .stack-summary .bad { color: var(--danger-text); font-weight: 600; }
+  /* Stack CPU / MEM chips. The bottom bar is relative to the heaviest stack in
+     the same cluster, so the big consumers stand out when scanning. */
+  /* Sits between the stack name and the action buttons, pushed right so the
+     chips line up in a column across stacks. */
+  .stack-usage { display: inline-flex; gap: 0.3rem; margin-left: auto; flex-shrink: 0; }
+  /* Keep name | chips | actions on one row; the name block wraps internally
+     (service count drops under the name) before the actions get pushed down. */
+  .stack-head { flex-wrap: nowrap; }
+  .stack-toggle { flex: 1 1 auto; }
+  @container (max-width: 560px) {
+    .stack-head { flex-wrap: wrap; }
+  }
+  .u-chip.cpu { width: 5.2rem; }
+  .u-chip.mem { width: 6.6rem; }
+  .u-chip {
+    position: relative; overflow: hidden; display: inline-flex; align-items: baseline; gap: 0.3rem;
+    padding: 0.12rem 0.45rem 0.25rem; border-radius: 6px; box-sizing: border-box;
+    background: var(--panel-2); border: 1px solid var(--border); font-size: 0.74rem; line-height: 1.3;
+  }
+  .u-chip .u-k { color: var(--muted); font-size: 0.6rem; font-weight: 700; letter-spacing: 0.06em; }
+  .u-chip .u-v { color: var(--text); font-weight: 650; font-variant-numeric: tabular-nums; margin-left: auto; }
+  .u-chip .u-bar {
+    position: absolute; left: 0; bottom: 0; height: 3px; border-radius: 0 2px 2px 0;
+    background: var(--accent); opacity: 0.8; transition: width 0.4s ease;
+  }
+  .u-chip.mem .u-bar { opacity: 0.5; }
+  .u-chip.warm .u-v { color: var(--warn-text); }
+  .u-chip.warm .u-bar { background: var(--warn); opacity: 0.9; }
+  .u-chip.idle .u-v { color: var(--muted); font-weight: 500; }
   .stack-actions { display: flex; align-items: center; gap: 0.3rem; flex-shrink: 0; }
   .stack-body { display: none; overflow-x: auto; }
   .stack-card.expanded .stack-body { display: block; }
@@ -892,9 +921,10 @@ function portsHtml(svc) {
   return badges.join('');
 }
 
-function stackUsage(c, services) {
+// Summed usage for one stack, or null if none of its services reported any.
+function stackTotals(c, services) {
   const all = S.usage[c];
-  if (!all) return '';
+  if (!all) return null;
   let cpu = null, mem = 0, any = false;
   for (const svc of services) {
     const u = all[svc.Name];
@@ -903,7 +933,29 @@ function stackUsage(c, services) {
     mem += u.mem_bytes || 0;
     if (u.cpu_pct != null) cpu = (cpu || 0) + u.cpu_pct;
   }
-  return any ? ` &middot; ${fmtCpu(cpu)} cpu &middot; ${fmtBytes(mem)}` : '';
+  return any ? { cpu, mem } : null;
+}
+
+function clusterMemBytes(c) {
+  const nodes = S.nodes[c] || [];
+  const gb = nodes.reduce((a, n) => a + ((n.metrics || {}).mem_total_gb || 0), 0);
+  return gb ? gb * 1024 ** 3 : null;
+}
+
+// t: this stack's totals; max: {cpu, mem} of the heaviest stack in the cluster.
+function stackUsageChips(c, t, max) {
+  if (!t) return '';
+  const w = (v, m) => (v && m ? Math.max(4, Math.round(100 * v / m)) : 0);
+  const cpuW = w(t.cpu, max.cpu), memW = w(t.mem, max.mem);
+  // More than one full core across the stack is worth a second look.
+  const cpuCls = t.cpu == null || t.cpu < 0.5 ? ' idle' : t.cpu >= 100 ? ' warm' : '';
+  const total = clusterMemBytes(c);
+  const memShare = total ? ` (${(100 * t.mem / total).toFixed(1)}% of cluster RAM)` : '';
+  const cpuTitle = t.cpu == null ? 'CPU: waiting for a second sample' : `CPU: ${t.cpu.toFixed(1)}% of one core, summed over all tasks`;
+  return `<span class="stack-usage">
+    <span class="u-chip cpu${cpuCls}" title="${esc(cpuTitle + '. Bar: relative to the busiest stack.')}"><span class="u-k">CPU</span><span class="u-v">${fmtCpu(t.cpu)}</span><span class="u-bar" style="width:${cpuW}%"></span></span>
+    <span class="u-chip mem" title="${esc(`Memory: ${fmtBytes(t.mem)}${memShare}. Bar: relative to the largest stack.`)}"><span class="u-k">MEM</span><span class="u-v">${fmtBytes(t.mem)}</span><span class="u-bar" style="width:${memW}%"></span></span>
+  </span>`;
 }
 
 function aggregateStatus(services) {
@@ -1067,6 +1119,12 @@ function renderStacks(c) {
     return;
   }
 
+  // Scale bars against every stack in the cluster, not just the filtered ones,
+  // so filtering doesn't change what a full bar means.
+  const totals = new Map(data.map(s => [s.Name, stackTotals(c, s.services || [])]));
+  const maxUse = { cpu: 0, mem: 0 };
+  for (const t of totals.values()) if (t) { maxUse.cpu = Math.max(maxUse.cpu, t.cpu || 0); maxUse.mem = Math.max(maxUse.mem, t.mem); }
+
   let html = '';
   for (const { s, agg, key } of rows) {
     const services = s.services || [];
@@ -1085,8 +1143,9 @@ function renderStacks(c) {
           <span class="chevron" aria-hidden="true">&#9656;</span>
           <span class="stack-name">${esc(s.Name)}</span>
           <span class="pill ${agg.cls}"><span class="dotsm"></span>${agg.label}</span>
-          <span class="stack-summary">${count} service${count === 1 ? '' : 's'}${bad ? ` &middot; <span class="bad">${bad} unhealthy</span>` : ''}${stackUsage(c, services)}</span>
+          <span class="stack-summary">${count} service${count === 1 ? '' : 's'}${bad ? ` &middot; <span class="bad">${bad} unhealthy</span>` : ''}</span>
         </button>
+        ${stackUsageChips(c, totals.get(s.Name), maxUse)}
         <div class="stack-actions">
           ${button({ act: 'stack-start', c, name: s.Name, cls: 'start', icon: '&#9654;', label: 'Start',
                      title: `Start stopped services in ${s.Name}`, disabled: lock || agg.label === 'running' || agg.label === 'empty',
