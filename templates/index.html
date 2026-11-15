@@ -432,6 +432,15 @@
   .stack-name { font-weight: 650; font-size: 0.95rem; }
   .stack-summary { color: var(--muted); font-size: 0.8rem; }
   .stack-summary .bad { color: var(--danger-text); font-weight: 600; }
+  /* Service count beside the status pill; tooltip carries the wording. */
+  .svc-count {
+    display: inline-flex; align-items: center; justify-content: center; min-width: 1.35rem; height: 1.35rem;
+    padding: 0 0.35rem; border-radius: 999px; box-sizing: border-box;
+    background: var(--panel-2); border: 1px solid var(--border); color: var(--muted);
+    font-size: 0.72rem; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1;
+  }
+  .svc-count.bad { background: rgba(var(--danger-rgb),0.1); border-color: rgba(var(--danger-rgb),0.35); color: var(--danger-text); }
+  .svc-count + .svc-count { margin-left: -0.3rem; }
   /* Stack CPU / MEM chips. The bottom bar is relative to the heaviest stack in
      the same cluster, so the big consumers stand out when scanning. */
   /* Sits between the stack name and the action buttons, pushed right so the
@@ -1143,7 +1152,7 @@ function renderStacks(c) {
           <span class="chevron" aria-hidden="true">&#9656;</span>
           <span class="stack-name">${esc(s.Name)}</span>
           <span class="pill ${agg.cls}"><span class="dotsm"></span>${agg.label}</span>
-          <span class="stack-summary">${count} service${count === 1 ? '' : 's'}${bad ? ` &middot; <span class="bad">${bad} unhealthy</span>` : ''}</span>
+          <span class="svc-count" title="${count} service${count === 1 ? '' : 's'}">${count}</span>${bad ? `<span class="svc-count bad" title="${bad} unhealthy service${bad === 1 ? '' : 's'}">${bad}&#8201;!</span>` : ''}
         </button>
         ${stackUsageChips(c, totals.get(s.Name), maxUse)}
         <div class="stack-actions">
