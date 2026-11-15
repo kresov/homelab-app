@@ -446,9 +446,8 @@
   .svc-name { overflow-wrap: break-word; font-weight: 550; }
   .image { color: var(--muted); font-size: 0.8rem; overflow-wrap: break-word; }
   .ports { font-size: 0.75rem; line-height: 1.3; }
-  .ports .p-row { white-space: nowrap; }
-  .ports a { color: var(--text); text-decoration: none; border-bottom: 1px dotted var(--muted); }
-  .ports a:hover { border-bottom-style: solid; }
+  .ports a { color: var(--text); text-decoration: none; }
+  .ports a:hover { border-color: var(--muted); text-decoration: underline; }
   .ports .p-tgt, .ports .p-mode { color: var(--muted); font-variant-numeric: tabular-nums; }
   .ports .p-pub { display: inline-block; font-variant-numeric: tabular-nums; border: 1px solid var(--border); border-radius: 4px;
                   padding: 0 0.3rem; margin: 0.1rem 0.2rem 0.1rem 0; background: var(--panel-2); white-space: nowrap; }
@@ -865,11 +864,18 @@ function usageCell(c, svc) {
 // Traefik hostnames (linked) with the container port they hit, then published
 // ports. tcp+udp on the same port pair collapse into one badge.
 function portsHtml(svc) {
-  const rows = [];
+  // One badge per container port Traefik routes to; hostnames go in the
+  // tooltip and the badge links to the first one.
+  const byPort = new Map();
   for (const r of svc.Routes || []) {
-    const url = `${r.https ? 'https' : 'http'}://${r.host}`;
-    rows.push(`<div class="p-row"><a href="${esc(url)}" target="_blank" rel="noopener" title="Traefik route${r.port ? ` to container port ${esc(r.port)}` : ''}">${esc(r.host)}</a>${r.port ? `<span class="p-tgt"> &rarr; ${esc(r.port)}</span>` : ''}</div>`);
+    const k = r.port ?? 'web';
+    if (!byPort.has(k)) byPort.set(k, []);
+    byPort.get(k).push(r);
   }
+  const badges = [...byPort].map(([port, rs]) => {
+    const url = `${rs[0].https ? 'https' : 'http'}://${rs[0].host}`;
+    return `<a class="p-pub" href="${esc(url)}" target="_blank" rel="noopener" title="${esc(`Traefik: ${rs.map(r => r.host).join(', ')}`)}">${esc(port)}</a>`;
+  });
   const merged = new Map();
   for (const p of svc.Published || []) {
     const k = `${p.published}|${p.target}|${p.mode}`;
@@ -882,8 +888,8 @@ function portsHtml(svc) {
     const title = host ? 'Published in host mode: only on the nodes running this service' : 'Published on every node via the ingress mesh';
     return `<span class="p-pub" title="${title}">${nums}/${esc(p.protos.join('+'))}${host ? ' <span class="p-mode">host</span>' : ''}</span>`;
   });
-  if (pubs.length) rows.push(`<div>${pubs.join('')}</div>`);
-  return rows.join('');
+  badges.push(...pubs);
+  return badges.join('');
 }
 
 function stackUsage(c, services) {
@@ -1099,7 +1105,7 @@ function renderStacks(c) {
       </div>
       ${s.services_error ? `<div class="cluster-error">${esc(s.services_error)}</div>` : ''}
       <div class="stack-body" id="${id}-body">
-      <table><thead><tr><th>Service</th><th class="col-node">Node</th><th>Replicas</th><th title="CPU (% of one core) / memory, summed over all tasks">Usage</th><th class="col-ports" title="Traefik hostnames (&rarr; container port) and published ports">Ports</th><th class="col-image">Image</th><th><span class="sr">Actions</span></th></tr></thead><tbody>`;
+      <table><thead><tr><th>Service</th><th class="col-node">Node</th><th>Replicas</th><th title="CPU (% of one core) / memory, summed over all tasks">Usage</th><th class="col-ports" title="Container port behind Traefik (linked; hover for hostname) and published ports">Ports</th><th class="col-image">Image</th><th><span class="sr">Actions</span></th></tr></thead><tbody>`;
     for (const svc of services) {
       const nodes = svc.Nodes && svc.Nodes.length
         ? svc.Nodes.map(n => `<span class="node-badge">${esc(n)}</span>`).join('')
