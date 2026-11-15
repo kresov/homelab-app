@@ -6,6 +6,13 @@
 <meta name="color-scheme" content="light dark">
 <title>stackCTL</title>
 <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='favicon.svg') }}">
+<script>
+  // Apply a saved light/dark choice before first paint so there's no flash.
+  try {
+    const t = JSON.parse(localStorage.getItem('stackctl.theme'));
+    if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t;
+  } catch {}
+</script>
 <style>
   :root {
     --bg: #E2E2E2;
@@ -34,10 +41,45 @@
     --danger-text: #9E2E2E;
     --shadow: rgba(51,65,61,0.35);
     --hover: rgba(51,65,61,0.045);
+    --on-solid: #fff;
     --radius: 14px;
   }
+  /* Theme: follows the system unless the header switch pins data-theme on <html>.
+     The dark palette is listed twice (system-dark, and forced dark); keep both in sync. */
+  :root[data-theme="light"] { color-scheme: light; }
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+    --bg: #191D1C;
+    --panel: #222726;
+    --panel-2: #2A302E;
+    --surface: #282E2C;
+    --control: #303735;
+    --control-hover: #39413F;
+    --border: #3C4442;
+    --border-strong: #56605D;
+    --text: #E1E6E4;
+    --muted: #9BA3A0;
+    --muted-rgb: 155,163,160;
+    --internal: #7DB287;
+    --internal-rgb: 125,178,135;
+    --dmz: #D98E6E;
+    --dmz-rgb: 217,142,110;
+    --ok: #7DB287;
+    --ok-rgb: 125,178,135;
+    --ok-text: #93C79D;
+    --warn: #D9A94F;
+    --warn-rgb: 217,169,79;
+    --warn-text: #E8C077;
+    --danger: #E06A6A;
+    --danger-rgb: 224,106,106;
+    --danger-text: #F08A8A;
+    --shadow: rgba(0,0,0,0.55);
+    --hover: rgba(255,255,255,0.04);
+    --on-solid: #141716;
+  }
   @media (prefers-color-scheme: dark) {
-    :root {
+    :root:not([data-theme="light"]) {
+      --on-solid: #141716;
       --bg: #191D1C;
       --panel: #222726;
       --panel-2: #2A302E;
@@ -100,6 +142,18 @@
   .search input:not(:placeholder-shown) + kbd { display: none; }
   .toggle { display: inline-flex; align-items: center; gap: 0.4rem; font-size: 0.85rem; color: var(--muted); cursor: pointer; user-select: none; }
   .toggle input { accent-color: var(--warn); width: 1rem; height: 1rem; margin: 0; }
+  .theme-switch {
+    display: inline-flex; padding: 2px; gap: 2px;
+    background: var(--panel-2); border: 1px solid var(--border); border-radius: 9px;
+  }
+  .theme-switch button {
+    border: none; background: transparent; color: var(--muted);
+    padding: 0.32rem 0.55rem; border-radius: 7px; font-size: 0.85rem;
+  }
+  .theme-switch button:hover { background: var(--hover); color: var(--text); border: none; }
+  .theme-switch button[aria-pressed="true"] {
+    background: var(--control); color: var(--text); box-shadow: 0 1px 3px -1px var(--shadow);
+  }
 
   /* ---------- clusters ---------- */
   #clusters {
@@ -239,13 +293,10 @@
   button.stop:hover, button.danger:hover { background: rgba(var(--danger-rgb),0.09); }
   button.restart { border-color: rgba(var(--warn-rgb),0.5); color: var(--warn-text); }
   button.restart:hover { background: rgba(var(--warn-rgb),0.1); }
-  button.solid-danger { background: var(--danger); border-color: var(--danger); color: #fff; }
+  button.solid-danger { background: var(--danger); border-color: var(--danger); color: var(--on-solid); }
   button.solid-danger:hover { background: var(--danger-text); }
-  button.solid-primary { background: var(--ok); border-color: var(--ok); color: #fff; }
+  button.solid-primary { background: var(--ok); border-color: var(--ok); color: var(--on-solid); }
   button.solid-primary:hover { background: var(--ok-text); }
-  @media (prefers-color-scheme: dark) {
-    button.solid-danger, button.solid-primary { color: #141716; }
-  }
   button:disabled, button:disabled:hover {
     opacity: 0.4; cursor: not-allowed;
     background: var(--control); border-color: var(--border); color: var(--muted);
@@ -417,6 +468,11 @@
     <label class="toggle" title="Show only stacks that are transitioning or partially running">
       <input type="checkbox" id="problemsOnly"> Needs attention
     </label>
+    <div class="theme-switch" role="group" aria-label="Colour theme">
+      <button type="button" data-theme-choice="system" title="Follow system theme" aria-label="System theme">&#9680;</button>
+      <button type="button" data-theme-choice="light" title="Light theme" aria-label="Light theme">&#9728;&#xFE0E;</button>
+      <button type="button" data-theme-choice="dark" title="Dark theme" aria-label="Dark theme">&#9790;</button>
+    </div>
   </div>
 </header>
 
@@ -1085,6 +1141,17 @@ function init() {
   const po = $('problemsOnly');
   po.checked = problemsOnly;
   po.addEventListener('change', () => { problemsOnly = po.checked; store('stackctl.problemsOnly', problemsOnly); CLUSTERS.forEach(renderStacks); });
+
+  // Theme switch: "system" removes data-theme so the prefers-color-scheme rules apply.
+  const applyTheme = choice => {
+    if (choice === 'light' || choice === 'dark') document.documentElement.dataset.theme = choice;
+    else delete document.documentElement.dataset.theme;
+    for (const b of document.querySelectorAll('[data-theme-choice]')) b.setAttribute('aria-pressed', b.dataset.themeChoice === choice);
+  };
+  applyTheme(load('stackctl.theme', 'system'));
+  for (const b of document.querySelectorAll('[data-theme-choice]')) {
+    b.addEventListener('click', () => { store('stackctl.theme', b.dataset.themeChoice); applyTheme(b.dataset.themeChoice); });
+  }
 
   document.addEventListener('keydown', e => {
     const typing = /^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName);
