@@ -1,11 +1,15 @@
 import os
 import re
+import ssl
 import json
 import time
+import socket
 import threading
 import subprocess
+import http.client
 import urllib.request
-from urllib.parse import urlsplit
+from collections import Counter
+from urllib.parse import urlsplit, quote
 from concurrent.futures import ThreadPoolExecutor
 
 import yaml
@@ -77,10 +81,6 @@ CADVISOR_PORT = 8080
 SWARM_SVC_LABEL = "container_label_com_docker_swarm_service_name"
 PROM_LINE_RE = re.compile(r"^([a-zA-Z_:][a-zA-Z0-9_:]*)\{(.*)\}\s+(\S+)(?:\s+(\d+))?\s*$")
 PROM_LABEL_RE = re.compile(r'([a-zA-Z_][a-zA-Z0-9_]*)="((?:[^"\\]|\\.)*)"')
-# `docker stats` MemUsage, e.g. "123.4MiB / 3.8GiB"
-MEM_UNITS = {"b": 1, "kib": 1024, "mib": 1024 ** 2, "gib": 1024 ** 3, "tib": 1024 ** 4,
-             "kb": 1000, "mb": 1000 ** 2, "gb": 1000 ** 3, "tb": 1000 ** 4}
-MEM_RE = re.compile(r"^\s*([0-9.]+)\s*([a-zA-Z]+)")
 # cgroup v2 + systemd driver: "/system.slice/docker-<64 hex>.scope"
 DOCKER_SCOPE_RE = re.compile(r"/docker-([0-9a-f]{64})\.scope$")
 
@@ -99,13 +99,12 @@ HOST_RULE_RE = re.compile(r"Host\(\s*`([^`]+)`\s*\)")
 _traefik_cache = {}  # cluster -> (mtimes_signature, routes)
 _traefik_lock = threading.Lock()
 
-# Short server-side cache shared by every open tab. Each poll otherwise spawns
-# ~15 docker CLI processes (~1.2s CPU per 10s cycle per tab), so N tabs cost
-# N times as much. Concurrent requests for the same key wait for one fetch.
+# Short server-side cache shared by every open tab, so N tabs don't cost N
+# times as much. Concurrent requests for the same key wait for one fetch.
+# Usage is just under the UI's 20s poll so each poll gets fresh numbers.
 TTL_STACKS = 5
 TTL_NODES = 5
-TTL_USAGE = 20
-TTL_PORTS = 30
+TTL_USAGE = 15
 _cache = {}          # key -> (ts, value)
 _cache_locks = {}    # key -> Lock (single-flight per key)
 _cache_guard = threading.Lock()
@@ -128,8 +127,168 @@ def invalidate(cluster):
     UI's immediate re-poll shows the change instead of a 5s-old snapshot."""
     with _cache_guard:
         for key in list(_cache):
-            if key[0] in ("stacks", "ports") and key[1] == cluster:
+            if key[0] == "stacks" and key[1] == cluster:
                 _cache.pop(key, None)
+
+
+# ---------- Docker Engine API (read-only polling path) ----------
+# Polling reads go straight to the Engine API instead of spawning the docker
+# CLI (a Go binary: ~50-100ms CPU per start, plus a TLS handshake for the DMZ).
+# Actions (scale/update/deploy/rm) still use the CLI: they're rare, and
+# `stack deploy` needs the CLI's compose handling anyway.
+DOCKER_SOCK = "/var/run/docker.sock"
+_dmz_ssl_ctx = None
+
+
+class _UnixHTTPConnection(http.client.HTTPConnection):
+    def __init__(self, path, timeout):
+        super().__init__("localhost", timeout=timeout)
+        self._path = path
+
+    def connect(self):
+        s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        s.settimeout(self.timeout)
+        s.connect(self._path)
+        self.sock = s
+
+
+def _dmz_ssl():
+    """mTLS context matching the CLI's DOCKER_TLS_VERIFY=1 setup: verify the
+    daemon against our CA and present our client cert."""
+    global _dmz_ssl_ctx
+    if _dmz_ssl_ctx is None:
+        ctx = ssl.create_default_context(cafile=os.path.join(DMZ_CERT_PATH, "ca.pem"))
+        ctx.load_cert_chain(os.path.join(DMZ_CERT_PATH, "cert.pem"), os.path.join(DMZ_CERT_PATH, "key.pem"))
+        _dmz_ssl_ctx = ctx
+    return _dmz_ssl_ctx
+
+
+def docker_api(cluster, path, timeout=10, host=None):
+    """GET `path` from a cluster's Engine API. `host` ("tcp://ip:2376")
+    targets one specific DMZ node. Returns (data, None) or (None, error)."""
+    label = CLUSTERS[cluster]["label"]
+    try:
+        if cluster == "internal" and not host:
+            conn = _UnixHTTPConnection(DOCKER_SOCK, timeout)
+        else:
+            u = urlsplit((host or CLUSTERS[cluster]["env"]["DOCKER_HOST"]).replace("tcp://", "https://", 1))
+            conn = http.client.HTTPSConnection(u.hostname, u.port or 2376, timeout=timeout, context=_dmz_ssl())
+        try:
+            conn.request("GET", path)
+            resp = conn.getresponse()
+            body = resp.read()
+        finally:
+            conn.close()
+    except socket.timeout:
+        return None, f"timed out talking to {label}"
+    except (OSError, http.client.HTTPException) as e:
+        return None, f"{label}: {e}"
+    if resp.status >= 400:
+        try:
+            msg = json.loads(body).get("message")
+        except (ValueError, AttributeError):
+            msg = body[:200].decode(errors="replace")
+        return None, f"{label}: {msg or resp.status}"
+    try:
+        return json.loads(body), None
+    except ValueError as e:
+        return None, f"{label}: bad JSON from docker ({e})"
+
+
+def api_filters(**filters):
+    return "?filters=" + quote(json.dumps({k: v if isinstance(v, list) else [v] for k, v in filters.items()}))
+
+
+def swarm_snapshot(cluster):
+    """Services (with running/desired counts), running-desired tasks and nodes
+    in three parallel API calls. Returns ((services, err), (tasks, err),
+    (nodes, err))."""
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        fs = pool.submit(docker_api, cluster, "/services?status=true")
+        ft = pool.submit(docker_api, cluster, "/tasks" + api_filters(**{"desired-state": "running"}))
+        fn = pool.submit(docker_api, cluster, "/nodes")
+        return fs.result(), ft.result(), fn.result()
+
+
+def service_row(svc, running_by_id):
+    """API service object -> the row shape the UI used to get from `docker
+    service ls` (Name, Mode, Replicas, Image) plus Running/Desired."""
+    spec = svc.get("Spec") or {}
+    mode = spec.get("Mode") or {}
+    if "Global" in mode:
+        m = "global"
+    elif "ReplicatedJob" in mode:
+        m = "replicated-job"
+    elif "GlobalJob" in mode:
+        m = "global-job"
+    else:
+        m = "replicated"
+    status = svc.get("ServiceStatus") or {}
+    running = status.get("RunningTasks")
+    desired = status.get("DesiredTasks")
+    # ServiceStatus needs API >= 1.41; fall back to counting tasks.
+    if running is None:
+        running = running_by_id.get(svc.get("ID"), 0)
+    if desired is None:
+        desired = (mode.get("Replicated") or {}).get("Replicas", running)
+    return {
+        "ID": svc.get("ID"),
+        "Name": spec.get("Name", ""),
+        "Mode": m,
+        "Replicas": f"{running}/{desired}",
+        "Running": running,
+        "Desired": desired,
+        "Image": ((spec.get("TaskTemplate") or {}).get("ContainerSpec") or {}).get("Image", ""),
+    }
+
+
+def node_row(n):
+    """API node object -> the `docker node ls` fields the UI reads."""
+    ms = n.get("ManagerStatus") or {}
+    return {
+        "ID": n.get("ID"),
+        "Hostname": (n.get("Description") or {}).get("Hostname", ""),
+        "Status": ((n.get("Status") or {}).get("State") or "").capitalize(),
+        "Availability": ((n.get("Spec") or {}).get("Availability") or "").capitalize(),
+        "ManagerStatus": "Leader" if ms.get("Leader") else (ms.get("Reachability") or "").capitalize(),
+    }
+
+
+def container_stats(cluster, host, timeout=10):
+    """Per-container CPU/memory on one node via the Engine API -- the
+    equivalent of `docker stats --no-stream`. Returns ([{service, cpu, mem,
+    mem_pct}], None) or (None, error). CPU is % of one core."""
+    ctrs, err = docker_api(cluster, "/containers/json", timeout=6, host=host)
+    if ctrs is None:
+        return None, err
+
+    def one(c):
+        # stream=false makes the daemon take two samples ~1s apart, so
+        # precpu_stats is populated and a rate can be computed.
+        st, _ = docker_api(cluster, f"/containers/{c['Id']}/stats?stream=false", timeout=timeout, host=host)
+        if not st:
+            return None
+        cpu = None
+        cs, pcs = st.get("cpu_stats") or {}, st.get("precpu_stats") or {}
+        try:
+            d_cpu = cs["cpu_usage"]["total_usage"] - pcs["cpu_usage"]["total_usage"]
+            d_sys = cs["system_cpu_usage"] - pcs["system_cpu_usage"]
+            ncpu = cs.get("online_cpus") or len(cs["cpu_usage"].get("percpu_usage") or []) or 1
+            if d_sys > 0 and d_cpu >= 0:
+                cpu = round(100.0 * d_cpu / d_sys * ncpu, 2)
+        except (KeyError, TypeError):
+            pass
+        ms = st.get("memory_stats") or {}
+        s = ms.get("stats") or {}
+        # Same as the CLI: usage minus page cache (inactive_file on cgroup v2).
+        cache = s.get("inactive_file", s.get("total_inactive_file", s.get("cache", 0))) or 0
+        mem = max((ms.get("usage") or 0) - cache, 0)
+        limit = ms.get("limit") or 0
+        return {"service": (c.get("Labels") or {}).get("com.docker.swarm.service.name"),
+                "cpu": cpu, "mem": mem, "mem_pct": 100.0 * mem / limit if limit else None}
+
+    with ThreadPoolExecutor(max_workers=min(16, max(len(ctrs), 1))) as pool:
+        return [r for r in pool.map(one, ctrs) if r], None
 
 
 def run_docker(cluster, args, timeout=20, host=None):
@@ -187,60 +346,6 @@ def list_services(cluster, stack):
     if services is None:
         return None, err
     return [annotate_service(s) for s in services], None
-
-
-def match_prefix(name, sorted_prefixes):
-    """Return the longest prefix P such that name starts with P + separator."""
-    for p in sorted_prefixes:
-        if name.startswith(p):
-            return p
-    return None
-
-
-def list_stacks_with_services(cluster):
-    """Two docker calls total (stack ls + service ls) instead of one
-    `stack services` call per stack. Stack services are always named
-    "<stack>_<key>", so group by longest stack-name prefix."""
-    with ThreadPoolExecutor(max_workers=2) as pool:
-        f_stacks = pool.submit(run_docker_json_lines, cluster, ["stack", "ls"])
-        f_services = pool.submit(run_docker_json_lines, cluster, ["service", "ls"])
-        stacks, err = f_stacks.result()
-        services, serr = f_services.result()
-    if stacks is None:
-        return None, err
-
-    by_stack = {s["Name"]: s for s in stacks}
-    for s in stacks:
-        s["services"] = []
-        s["services_error"] = serr
-    prefixes = sorted((name + "_" for name in by_stack), key=len, reverse=True)
-    for svc in services or []:
-        p = match_prefix(svc.get("Name", ""), prefixes)
-        if p:
-            by_stack[p[:-1]]["services"].append(annotate_service(svc))
-    for s in stacks:
-        s["services"].sort(key=lambda svc: svc["Name"])
-    return stacks, None
-
-
-def get_service_nodes_bulk(cluster, service_names):
-    result = {name: [] for name in service_names}
-    if not service_names:
-        return result
-    tasks, _ = run_docker_json_lines(
-        cluster,
-        ["service", "ps"] + service_names + ["--filter", "desired-state=running"],
-        timeout=15,
-    )
-    # Task names are "<service>.<slot>" (replicated) or "<service>.<node-id>" (global) —
-    # match by longest service-name prefix rather than assuming the suffix shape.
-    prefixes = sorted((n + "." for n in service_names), key=len, reverse=True)
-    for task in tasks or []:
-        node = task.get("Node")
-        p = match_prefix(task.get("Name", ""), prefixes)
-        if p and node and node not in result[p[:-1]]:
-            result[p[:-1]].append(node)
-    return result
 
 
 def _add_route(routes, target, host, port, https):
@@ -341,41 +446,27 @@ def traefik_label_routes(labels):
     return out.get("x", [])
 
 
-def get_service_ports_bulk(cluster, service_names):
-    """service name -> {"published": [...], "routes": [...]}. One `service
-    inspect` for all services. Published ports include host-mode ones, which
-    `service ls` leaves out."""
-    result = {n: {"published": [], "routes": []} for n in service_names}
-    if not service_names:
-        return result
-    fmt = '{"n":{{json .Spec.Name}},"p":{{json .Endpoint.Ports}},"sp":{{json .Spec.EndpointSpec}},"l":{{json .Spec.Labels}}}'
-    ok, out, _ = run_docker(cluster, ["service", "inspect", *service_names, "--format", fmt], timeout=15)
-    file_routes = traefik_file_routes(cluster)
-    for line in out.splitlines() if out else []:
-        try:
-            d = json.loads(line)
-        except json.JSONDecodeError:
+def service_ports(svc, file_routes):
+    """{"Published": [...], "Routes": [...]} for one API service object.
+    Published ports include host-mode ones, which `service ls` leaves out."""
+    spec = svc.get("Spec") or {}
+    name = spec.get("Name", "")
+    ports = (svc.get("Endpoint") or {}).get("Ports") or (spec.get("EndpointSpec") or {}).get("Ports") or []
+    published, seen = [], set()
+    for p in ports:
+        key = (p.get("PublishedPort"), p.get("TargetPort"), p.get("Protocol"), p.get("PublishMode"))
+        if key in seen:
             continue
-        name = d.get("n")
-        if name not in result:
-            continue
-        ports = d.get("p") or ((d.get("sp") or {}).get("Ports")) or []
-        seen = set()
-        for p in ports:
-            key = (p.get("PublishedPort"), p.get("TargetPort"), p.get("Protocol"), p.get("PublishMode"))
-            if key in seen:
-                continue
-            seen.add(key)
-            result[name]["published"].append({
-                "published": p.get("PublishedPort"), "target": p.get("TargetPort"),
-                "protocol": p.get("Protocol") or "tcp", "mode": p.get("PublishMode") or "ingress",
-            })
-        routes = list(file_routes.get(name, []))
-        for r in traefik_label_routes(d.get("l")):
-            if not any(x["host"] == r["host"] for x in routes):
-                routes.append(r)
-        result[name]["routes"] = sorted(routes, key=lambda r: r["host"])
-    return result
+        seen.add(key)
+        published.append({
+            "published": p.get("PublishedPort"), "target": p.get("TargetPort"),
+            "protocol": p.get("Protocol") or "tcp", "mode": p.get("PublishMode") or "ingress",
+        })
+    routes = list(file_routes.get(name, []))
+    for r in traefik_label_routes(spec.get("Labels")):
+        if not any(x["host"] == r["host"] for x in routes):
+            routes.append(r)
+    return {"Published": published, "Routes": sorted(routes, key=lambda r: r["host"])}
 
 
 def parse_node_exporter_metrics(text):
@@ -441,8 +532,8 @@ def get_internal_node_metrics(hostname, ip, cluster="internal"):
 def get_dmz_node_metrics(hostname, ip):
     """Prefer node-exporter on :9100 (real host figures + uptime). If it isn't
     reachable (port closed on gw-3600 / exporter not deployed), fall back to
-    container-level sums from `docker stats` over :2376 -- not true host
-    figures, flagged with approx=True so the UI can say so."""
+    container-level sums from the Engine API's container stats over :2376 --
+    not true host figures, flagged with approx=True so the UI can say so."""
     m = get_internal_node_metrics(hostname, ip, cluster="dmz")
     if "error" not in m:
         return m
@@ -450,32 +541,20 @@ def get_dmz_node_metrics(hostname, ip):
     result = {"cpu_used_pct": None, "mem_used_pct": None, "mem_total_gb": None,
               "containers": None, "approx": True}
     with ThreadPoolExecutor(max_workers=2) as pool:
-        f_info = pool.submit(run_docker, "dmz", ["info", "--format", "{{json .}}"], 6, host)
-        f_stats = pool.submit(run_docker_json_lines, "dmz", ["stats", "--no-stream"], timeout=8, host=host)
-        info_ok, info_out, info_err = f_info.result()
+        f_info = pool.submit(docker_api, "dmz", "/info", 6, host)
+        f_stats = pool.submit(container_stats, "dmz", host, 8)
+        info, info_err = f_info.result()
         stats, stats_err = f_stats.result()
 
-    if not info_ok and stats is None:
-        return {"error": (info_err or stats_err or "unreachable").strip()}
+    if info is None and stats is None:
+        return {"error": info_err or stats_err or "unreachable"}
 
-    ncpu = None
-    if info_ok:
-        try:
-            d = json.loads(info_out)
-            ncpu = d.get("NCPU")
-            if d.get("MemTotal"):
-                result["mem_total_gb"] = round(d["MemTotal"] / (1024 ** 3), 1)
-        except json.JSONDecodeError:
-            pass
-
+    ncpu = (info or {}).get("NCPU")
+    if (info or {}).get("MemTotal"):
+        result["mem_total_gb"] = round(info["MemTotal"] / (1024 ** 3), 1)
     if stats is not None:
-        cpu_sum = mem_sum = 0.0
-        for s in stats:
-            try:
-                cpu_sum += float(s.get("CPUPerc", "0%").rstrip("%"))
-                mem_sum += float(s.get("MemPerc", "0%").rstrip("%"))
-            except ValueError:
-                continue
+        cpu_sum = sum(s["cpu"] or 0 for s in stats)
+        mem_sum = sum(s["mem_pct"] or 0 for s in stats)
         result["containers"] = len(stats)
         result["mem_used_pct"] = round(mem_sum, 1)
         result["cpu_used_pct"] = round(cpu_sum / ncpu, 1) if ncpu else round(cpu_sum, 1)
@@ -501,28 +580,13 @@ def container_service_map(cluster, need=()):
         if entry and (fresh or all(cid in entry["map"] for cid in need)):
             return entry["map"]
         mapping = {}
-        # `service ls` only prints truncated IDs, but tasks reference the full
-        # one, so resolve full ID -> name via `service inspect`.
-        ok, out, _ = run_docker(cluster, ["service", "ls", "-q"], timeout=10)
-        short_ids = out.split() if ok else []
-        svc_names = {}
-        if short_ids:
-            ok, out, _ = run_docker(cluster, ["service", "inspect", *short_ids, "--format", "{{.ID}} {{.Spec.Name}}"],
-                                    timeout=10)
-            svc_names = dict(line.split(" ", 1) for line in out.splitlines() if " " in line)
-        if svc_names:
-            ok, out, _ = run_docker(cluster, ["service", "ps", *svc_names.keys(), "-q", "--no-trunc",
-                                              "--filter", "desired-state=running"], timeout=15)
-            task_ids = sorted(set(out.split())) if ok else []
-            if task_ids:
-                ok, out, _ = run_docker(cluster, ["inspect", "--type", "task", "--format",
-                                                  "{{.Status.ContainerStatus.ContainerID}} {{.ServiceID}}", *task_ids],
-                                        timeout=15)
-                # Partial output is still useful if a task vanished mid-call.
-                for line in out.splitlines():
-                    parts = line.split()
-                    if len(parts) == 2 and parts[1] in svc_names:
-                        mapping[parts[0]] = svc_names[parts[1]]
+        services, _ = docker_api(cluster, "/services")
+        tasks, _ = docker_api(cluster, "/tasks" + api_filters(**{"desired-state": "running"}))
+        names = {s.get("ID"): (s.get("Spec") or {}).get("Name") for s in services or []}
+        for t in tasks or []:
+            cid = ((t.get("Status") or {}).get("ContainerStatus") or {}).get("ContainerID")
+            if cid and names.get(t.get("ServiceID")):
+                mapping[cid] = names[t["ServiceID"]]
         _cid_map[cluster] = {"at": time.time(), "map": mapping}
         return mapping
 
@@ -612,28 +676,15 @@ def get_cadvisor_usage(cluster, hostname, ip, usage):
     return None
 
 
-def parse_mem(s):
-    m = MEM_RE.match(s or "")
-    if not m:
-        return 0
-    return float(m.group(1)) * MEM_UNITS.get(m.group(2).lower(), 0)
-
-
 def get_docker_stats_usage(cluster, hostname, ip, usage):
-    """`docker stats` on one DMZ node over its TLS :2376. Container names are
-    "<service>.<slot-or-node-id>.<task-id>" for Swarm tasks."""
-    stats, err = run_docker_json_lines(cluster, ["stats", "--no-stream"], timeout=12, host=f"tcp://{ip}:2376")
+    """Container stats on one DMZ node over its TLS :2376 (no cAdvisor in the
+    DMZ). Swarm tasks are identified by their service-name label."""
+    stats, err = container_stats(cluster, f"tcp://{ip}:2376")
     if stats is None:
         return err or "unreachable"
     for s in stats:
-        parts = (s.get("Name") or "").rsplit(".", 2)
-        if len(parts) != 3:
-            continue  # not a Swarm task container
-        try:
-            cpu = float((s.get("CPUPerc") or "").rstrip("%"))
-        except ValueError:
-            cpu = None
-        _add_usage(usage, parts[0], cpu, parse_mem((s.get("MemUsage") or "").split("/")[0]))
+        if s["service"]:  # skip plain `docker run` containers
+            _add_usage(usage, s["service"], s["cpu"], s["mem"])
     return None
 
 
@@ -746,31 +797,46 @@ def cached_route(kind, ttl, compute):
 
 
 def compute_stacks(cluster):
-    stacks, err = list_stacks_with_services(cluster)
-    if stacks is None:
+    """Stacks with their services, task nodes, ports and Traefik routes, from
+    three Engine API calls. A stack is every service sharing the
+    com.docker.stack.namespace label -- the same thing `docker stack ls` lists."""
+    (services, err), (tasks, _), (nodes, _) = swarm_snapshot(cluster)
+    if services is None:
         return {"error": err}, 502
 
-    all_service_names = [svc["Name"] for s in stacks for svc in s["services"]]
-    with ThreadPoolExecutor(max_workers=2) as pool:
-        f_nodes = pool.submit(get_service_nodes_bulk, cluster, all_service_names)
-        # Ports rarely change; the key includes the service set, so a new or
-        # removed service still shows up on the next poll.
-        f_ports = pool.submit(cached, ("ports", cluster, tuple(sorted(all_service_names))), TTL_PORTS,
-                              lambda: get_service_ports_bulk(cluster, all_service_names))
-        nodes_by_service, ports_by_service = f_nodes.result(), f_ports.result()
-    for s in stacks:
-        for svc in s["services"]:
-            svc["Nodes"] = nodes_by_service.get(svc["Name"], [])
-            p = ports_by_service.get(svc["Name"], {})
-            svc["Published"] = p.get("published", [])
-            svc["Routes"] = p.get("routes", [])
-    return {"stacks": stacks}, 200
+    hostnames = {n.get("ID"): (n.get("Description") or {}).get("Hostname") for n in nodes or []}
+    running = Counter(t.get("ServiceID") for t in tasks or []
+                      if (t.get("Status") or {}).get("State") == "running")
+    nodes_by_svc = {}
+    for t in tasks or []:
+        h = hostnames.get(t.get("NodeID"))
+        lst = nodes_by_svc.setdefault(t.get("ServiceID"), [])
+        if h and h not in lst:
+            lst.append(h)
+
+    file_routes = traefik_file_routes(cluster)
+    stacks = {}
+    for raw in services:
+        ns = ((raw.get("Spec") or {}).get("Labels") or {}).get("com.docker.stack.namespace")
+        if not ns:
+            continue  # created with `docker service create`, not part of a stack
+        row = service_row(raw, running)
+        row["Nodes"] = nodes_by_svc.get(row["ID"], [])
+        row.update(service_ports(raw, file_routes))
+        stacks.setdefault(ns, {"Name": ns, "services": [], "services_error": None})["services"].append(row)
+
+    out = sorted(stacks.values(), key=lambda s: s["Name"])
+    for s in out:
+        s["services"].sort(key=lambda svc: svc["Name"])
+        s["Services"] = len(s["services"])
+    return {"stacks": out}, 200
 
 
 def compute_nodes(cluster):
-    nodes, err = run_docker_json_lines(cluster, ["node", "ls"], timeout=10)
-    if nodes is None:
+    raw, err = docker_api(cluster, "/nodes")
+    if raw is None:
         return {"error": err}, 502
+    nodes = sorted((node_row(n) for n in raw), key=lambda n: n["Hostname"])
     ip_map = NODE_IPS.get(cluster, {})
     get_metrics = get_internal_node_metrics if cluster == "internal" else get_dmz_node_metrics
 

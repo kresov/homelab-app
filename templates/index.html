@@ -828,7 +828,10 @@ const LABELS = {
 {%- endfor %}
 };
 const CLUSTERS = Object.keys(LABELS);
-const POLL_MS = 10000;
+// Idle polling is slow to keep server load down; while an action is running or
+// any service is converging, poll fast so the change shows up promptly.
+const POLL_MS = 20000;
+const POLL_FAST_MS = 5000;
 const NAME_RE = /^[A-Za-z0-9][A-Za-z0-9_.-]*$/;
 const RANK = { transitioning: 0, partial: 1, stopped: 2, empty: 3, running: 4 };
 
@@ -1268,6 +1271,12 @@ async function refreshCluster(c) {
 // stack up overlapping polls. An action calls poll() for an immediate refresh;
 // if one is already in flight, it runs again straight after. Hidden tabs skip
 // polling and refresh as soon as they become visible again.
+function nextPollDelay() {
+  if (busy.size) return POLL_FAST_MS;
+  const converging = CLUSTERS.some(c => (S.stacks[c] || []).some(s => (s.services || []).some(isUnhealthy)));
+  return converging ? POLL_FAST_MS : POLL_MS;
+}
+
 async function poll() {
   clearTimeout(pollTimer);
   if (polling) { pollAgain = true; return; }
@@ -1277,7 +1286,7 @@ async function poll() {
   } finally {
     polling = false;
     if (pollAgain) { pollAgain = false; poll(); }
-    else pollTimer = setTimeout(poll, POLL_MS);
+    else pollTimer = setTimeout(poll, nextPollDelay());
   }
 }
 
