@@ -21,7 +21,7 @@
     window.stackctlTheme = {
       palettes: ['slate', 'classic', 'sage', 'graphite'],
       mode(c) { choice = c; resolve(); },
-      palette(p) { root.dataset.palette = this.palettes.includes(p) ? p : 'slate'; },
+      palette(p) { root.dataset.palette = this.palettes.includes(p) ? p : 'classic'; },
     };
     window.stackctlTheme.palette(get('stackctl.palette'));
     resolve();
@@ -29,16 +29,18 @@
   })();
 </script>
 <style>
-  /* Palettes. The head script sets data-palette (slate|sage|graphite) and
-     data-mode (light|dark, already resolved from "system") on <html>; each
-     palette has one light and one dark block. Bare :root is the no-JS fallback.
+  /* Palettes. The head script sets data-palette (classic|slate|sage|graphite;
+     classic is the default) and data-mode (light|dark, already resolved from
+     "system") on <html>; each palette has one light and one dark block. Bare
+     :root is the no-JS fallback (classic light).
      Every block must define the same tokens. */
+  :root { --radius: 14px; } /* shared by all palettes */
   :root[data-mode="light"] { color-scheme: light; }
   :root[data-mode="dark"] { color-scheme: dark; }
 
   /* Slate + signal: cool neutrals; blue/violet are cluster identity only,
      green/amber/red are status only. */
-  :root, :root[data-palette="slate"][data-mode="light"] {
+  :root[data-palette="slate"][data-mode="light"] {
     --bg: #F3F5F8;
     --panel: #FFFFFF;
     --panel-2: #EEF1F5;
@@ -69,7 +71,6 @@
     --shadow: rgba(27,36,48,0.28);
     --hover: rgba(27,36,48,0.04);
     --on-solid: #FFFFFF;
-    --radius: 14px;
   }
   :root[data-palette="slate"][data-mode="dark"] {
     --bg: #0F1318;
@@ -105,7 +106,7 @@
   }
   /* Classic: the original stackctl colours (warm greys, green internal,
      terracotta DMZ), kept as they were before the 2026-11-15 redesign. */
-  :root[data-palette="classic"][data-mode="light"] {
+  :root, :root[data-palette="classic"][data-mode="light"] {
     --bg: #E2E2E2;
     --panel: #EEECEB;
     --panel-2: #E6E3E2;
@@ -682,7 +683,7 @@
     <details class="menu palette-menu" data-menu="palette">
       <summary title="Colour scheme" aria-label="Colour scheme">
         <span class="sw" aria-hidden="true"><i style="background:var(--internal)"></i><i style="background:var(--dmz)"></i><i style="background:var(--ok)"></i></span>
-        <span id="paletteName">Slate</span><span class="caret" aria-hidden="true">&#9662;</span>
+        <span id="paletteName">Classic</span><span class="caret" aria-hidden="true">&#9662;</span>
       </summary>
       <div class="menu-pop" role="menu" aria-label="Colour scheme">
         <button type="button" role="menuitemradio" data-palette-choice="slate" data-label="Slate">
