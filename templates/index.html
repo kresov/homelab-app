@@ -631,6 +631,18 @@
     background: var(--control); color: var(--text); border: 1px solid var(--border);
     border-radius: 7px; padding: 0.42rem 0.55rem; font: inherit; font-size: 0.84rem; min-width: 0;
   }
+  /* Native select arrows hug the right border and differ per browser; draw
+     our own thin chevron. Mid-grey stroke reads on light and dark themes. */
+  select {
+    -webkit-appearance: none; appearance: none; padding-right: 2rem; cursor: pointer;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5l5 5 5-5' fill='none' stroke='%238E9593' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+    background-position: right 0.7rem center;
+    background-size: 0.7rem 0.47rem;
+    background-repeat: no-repeat;
+  }
+  select:hover { border-color: rgba(var(--muted-rgb),0.6); }
+  .deploy-row select, .deploy-row input, .deploy-row button { height: 2.2rem; box-sizing: border-box; }
+  .deploy-row select, .deploy-row input { padding-top: 0; padding-bottom: 0; }
   select:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 0; border-color: var(--accent); }
   input.invalid { border-color: var(--danger); outline-color: var(--danger); }
   #deployFile { flex: 1 1 220px; }
