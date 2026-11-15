@@ -887,6 +887,9 @@ function fmtUptime(sec) {
 function composeBase(f) { return f.split('/').pop().replace(/\.ya?ml$/i, ''); }
 // Inside a stack card the "<stack>_" prefix is noise; the full name is in the tooltip.
 function shortService(name, stack) { return name.startsWith(`${stack}_`) ? name.slice(stack.length + 1) : name; }
+// "docker-dmz-02" -> "02": the cluster is already clear from the section, so
+// the trailing node number is enough. Full hostname stays in the tooltip.
+function shortNode(h) { const m = /-(\d+)$/.exec(h || ''); return m ? m[1] : h; }
 // "gcr.io/cadvisor/cadvisor:v0.52.1@sha256:..." -> "cadvisor:v0.52.1"
 function shortImage(img) { return String(img || '').split('@')[0].split('/').pop(); }
 
@@ -1217,7 +1220,7 @@ function renderStacks(c) {
       <table><thead><tr><th>Service</th><th class="col-node">Node</th><th title="CPU (% of one core) / memory, summed over all tasks">Usage</th><th class="col-ports" title="Linked: container port behind Traefik (hover for hostname). Plain: published external port (hover for details; dashed = host mode)">Ports</th><th class="col-image">Image</th><th><span class="sr">Actions</span></th></tr></thead><tbody>`;
     for (const svc of services) {
       const nodes = svc.Nodes && svc.Nodes.length
-        ? svc.Nodes.map(n => `<span class="node-badge">${esc(n)}</span>`).join('')
+        ? [...svc.Nodes].sort().map(n => `<span class="node-badge" title="${esc(n)}">${esc(shortNode(n))}</span>`).join('')
         : '<span class="node-badge">&ndash;</span>';
       const stopped = svc.Desired === 0;
       const svcAct = busy.get(`${c}|svc|${svc.Name}`);
