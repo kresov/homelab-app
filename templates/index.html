@@ -445,6 +445,9 @@
   tbody tr.match .svc-name { font-weight: 650; }
   .svc-name { overflow-wrap: break-word; font-weight: 550; }
   .image { color: var(--muted); font-size: 0.8rem; overflow-wrap: break-word; }
+  .usage { white-space: nowrap; font-variant-numeric: tabular-nums; font-size: 0.78rem; line-height: 1.25; }
+  .usage .u-mem { color: var(--muted); }
+  .usage .u-hot { color: var(--danger-text); font-weight: 600; }
   .svc-actions { white-space: nowrap; text-align: right; }
   .svc-actions button + button { margin-left: 0.2rem; }
   .node-badge {
@@ -771,7 +774,9 @@ const RANK = { transitioning: 0, partial: 1, stopped: 2, empty: 3, running: 4 };
 // Last good API data per cluster, plus the current error (if the latest poll
 // failed). Keeping both lets a failed poll show the old data dimmed instead of
 // wiping the view.
-const S = { stacks: {}, nodes: {}, stacksErr: {}, nodesErr: {}, failSince: {}, checkedAt: {}, snap: {} };
+const S = { stacks: {}, nodes: {}, stacksErr: {}, nodesErr: {}, failSince: {}, checkedAt: {}, snap: {},
+            usage: {}, usageErr: {}, usageNodeErr: {} };
+const usageInflight = {};
 const busy = new Map();          // "<cluster>|stack|<name>" or "<cluster>|svc|<name>" -> action
 const lastActionAt = {};         // "<cluster>:<stack>" -> ms; suppresses auto-expand right after an action
 const autoExpanded = new Set();
@@ -820,6 +825,44 @@ async function api(path, opts) {
 }
 
 function isUnhealthy(svc) { return svc.Desired > 0 && svc.Running !== svc.Desired; }
+
+function fmtBytes(b) {
+  if (b == null) return '&ndash;';
+  const u = ['B', 'KiB', 'MiB', 'GiB', 'TiB'];
+  let i = 0;
+  while (b >= 1024 && i < u.length - 1) { b /= 1024; i++; }
+  return `${b >= 100 || i === 0 ? Math.round(b) : b.toFixed(1)} ${u[i]}`;
+}
+// CPU is % of one core (as in `docker stats`): 250% = 2.5 cores.
+function fmtCpu(p) { return p == null ? '&ndash;' : `${p >= 100 ? Math.round(p) : p.toFixed(1)}%`; }
+
+function usageCell(c, svc) {
+  const u = (S.usage[c] || {})[svc.Name];
+  if (!u) {
+    const why = S.usageErr[c] ? `Usage unavailable: ${S.usageErr[c]}` : svc.Desired === 0 ? 'Stopped' : S.usage[c] ? 'No running containers reported' : 'Loading';
+    return `<td class="usage" title="${esc(why)}">&ndash;</td>`;
+  }
+  const missing = Object.keys(S.usageNodeErr[c] || {});
+  const title = [`CPU ${u.cpu_pct == null ? 'n/a (needs a second sample)' : u.cpu_pct + '% of one core'}`,
+                 `Memory ${fmtBytes(u.mem_bytes).replace('&ndash;', '-')}`,
+                 `${u.tasks} container${u.tasks === 1 ? '' : 's'}`,
+                 missing.length ? `Missing nodes: ${missing.join(', ')}` : ''].filter(Boolean).join('\n');
+  return `<td class="usage" title="${esc(title)}"><div class="${u.cpu_pct >= 90 ? 'u-hot' : ''}">${fmtCpu(u.cpu_pct)}</div><div class="u-mem">${fmtBytes(u.mem_bytes)}</div></td>`;
+}
+
+function stackUsage(c, services) {
+  const all = S.usage[c];
+  if (!all) return '';
+  let cpu = null, mem = 0, any = false;
+  for (const svc of services) {
+    const u = all[svc.Name];
+    if (!u) continue;
+    any = true;
+    mem += u.mem_bytes || 0;
+    if (u.cpu_pct != null) cpu = (cpu || 0) + u.cpu_pct;
+  }
+  return any ? ` &middot; ${fmtCpu(cpu)} cpu &middot; ${fmtBytes(mem)}` : '';
+}
 
 function aggregateStatus(services) {
   if (!services || services.length === 0) return { cls: 'down', label: 'empty' };
@@ -998,7 +1041,7 @@ function renderStacks(c) {
           <span class="chevron" aria-hidden="true">&#9656;</span>
           <span class="stack-name">${esc(s.Name)}</span>
           <span class="pill ${agg.cls}"><span class="dotsm"></span>${agg.label}</span>
-          <span class="stack-summary">${count} service${count === 1 ? '' : 's'}${bad ? ` &middot; <span class="bad">${bad} unhealthy</span>` : ''}</span>
+          <span class="stack-summary">${count} service${count === 1 ? '' : 's'}${bad ? ` &middot; <span class="bad">${bad} unhealthy</span>` : ''}${stackUsage(c, services)}</span>
         </button>
         <div class="stack-actions">
           ${button({ act: 'stack-start', c, name: s.Name, cls: 'start', icon: '&#9654;', label: 'Start',
@@ -1018,7 +1061,7 @@ function renderStacks(c) {
       </div>
       ${s.services_error ? `<div class="cluster-error">${esc(s.services_error)}</div>` : ''}
       <div class="stack-body" id="${id}-body">
-      <table><thead><tr><th>Service</th><th class="col-node">Node</th><th>Replicas</th><th class="col-image">Image</th><th><span class="sr">Actions</span></th></tr></thead><tbody>`;
+      <table><thead><tr><th>Service</th><th class="col-node">Node</th><th>Replicas</th><th title="CPU (% of one core) / memory, summed over all tasks">Usage</th><th class="col-image">Image</th><th><span class="sr">Actions</span></th></tr></thead><tbody>`;
     for (const svc of services) {
       const nodes = svc.Nodes && svc.Nodes.length
         ? svc.Nodes.map(n => `<span class="node-badge">${esc(n)}</span>`).join('')
@@ -1035,6 +1078,7 @@ function renderStacks(c) {
         <td class="svc-name" title="${esc(svc.Name)} (${esc(svc.Mode)})">${esc(shortService(svc.Name, s.Name))}${svc.Mode === 'global' ? ' <span class="mode-tag">global</span>' : ''}<div class="nodes-inline">${nodes}</div></td>
         <td class="col-node">${nodes}</td>
         <td>${replicaPill(svc)}</td>
+        ${usageCell(c, svc)}
         <td class="image col-image" title="${esc(svc.Image)}">${esc(shortImage(svc.Image))}</td>
         <td class="svc-actions">
           ${b('svc-stop', 'stop', '&#9632;', 'Stop', stopped)}
@@ -1060,7 +1104,28 @@ function applyResult(c, kind, data) {
   return true;
 }
 
+// Usage runs beside the main poll, not inside it: `docker stats` on the DMZ
+// takes a few seconds and must not hold up the stack list. One in flight per
+// cluster at most.
+async function refreshUsage(c) {
+  if (usageInflight[c]) return;
+  usageInflight[c] = true;
+  try {
+    const data = await api(`/api/usage/${c}`);
+    const ok = data && data.usage && typeof data.usage === 'object';
+    const snap = ok ? JSON.stringify([data.usage, data.errors]) : `E:${data.error}`;
+    if (S.snap[c + 'usage'] === snap) return;
+    S.snap[c + 'usage'] = snap;
+    if (ok) { S.usage[c] = data.usage; S.usageErr[c] = null; S.usageNodeErr[c] = data.errors || {}; }
+    else { S.usage[c] = null; S.usageErr[c] = data.error || 'unexpected response'; S.usageNodeErr[c] = {}; }
+    if (S.stacks[c]) renderStacks(c);
+  } finally {
+    usageInflight[c] = false;
+  }
+}
+
 async function refreshCluster(c) {
+  refreshUsage(c);
   const [nodeData, stackData] = await Promise.all([api(`/api/nodes/${c}`), api(`/api/stacks/${c}`)]);
   const nodesChanged = applyResult(c, 'nodes', nodeData);
   const stacksChanged = applyResult(c, 'stacks', stackData);

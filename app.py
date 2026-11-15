@@ -62,6 +62,34 @@ STOP_CONSTRAINT = "node.hostname==__stopped__"
 _cpu_cache = {}
 _state_lock = threading.Lock()
 
+# Per-container CPU counters from cAdvisor, for turning the cumulative
+# container_cpu_usage_seconds_total into a rate between polls:
+# (cluster, node) -> {container_id: (ts, cpu_seconds, last_rate_pct)}
+_ctr_cpu_cache = {}
+_ctr_cpu_lock = threading.Lock()
+# Two browsers polling a few seconds apart would otherwise make the rate jump
+# around on tiny deltas; below this gap the last computed rate is reused.
+CPU_MIN_INTERVAL_S = 3.0
+
+CADVISOR_PORT = 8080
+SWARM_SVC_LABEL = "container_label_com_docker_swarm_service_name"
+PROM_LINE_RE = re.compile(r"^([a-zA-Z_:][a-zA-Z0-9_:]*)\{(.*)\}\s+(\S+)(?:\s+(\d+))?\s*$")
+PROM_LABEL_RE = re.compile(r'([a-zA-Z_][a-zA-Z0-9_]*)="((?:[^"\\]|\\.)*)"')
+# `docker stats` MemUsage, e.g. "123.4MiB / 3.8GiB"
+MEM_UNITS = {"b": 1, "kib": 1024, "mib": 1024 ** 2, "gib": 1024 ** 3, "tib": 1024 ** 4,
+             "kb": 1000, "mb": 1000 ** 2, "gb": 1000 ** 3, "tb": 1000 ** 4}
+MEM_RE = re.compile(r"^\s*([0-9.]+)\s*([a-zA-Z]+)")
+# cgroup v2 + systemd driver: "/system.slice/docker-<64 hex>.scope"
+DOCKER_SCOPE_RE = re.compile(r"/docker-([0-9a-f]{64})\.scope$")
+
+# When cAdvisor's docker factory isn't registered (it needs the containerd
+# socket mounted), its series carry only the cgroup id, no Swarm labels. Map
+# container id -> service name ourselves from Swarm task data instead:
+# cluster -> {"at": ts, "map": {container_id: service_name}}
+_cid_map = {}
+_cid_lock = threading.Lock()
+CID_MAP_MIN_REFRESH_S = 20
+
 
 def run_docker(cluster, args, timeout=20, host=None):
     """Run a docker CLI command against a cluster. `host` overrides DOCKER_HOST
@@ -278,6 +306,161 @@ def get_dmz_node_metrics(hostname, ip):
     return result
 
 
+def _add_usage(usage, service, cpu_pct, mem_bytes):
+    u = usage.setdefault(service, {"cpu_pct": None, "mem_bytes": 0, "tasks": 0})
+    u["tasks"] += 1
+    if mem_bytes:
+        u["mem_bytes"] += int(mem_bytes)
+    if cpu_pct is not None:
+        u["cpu_pct"] = (u["cpu_pct"] or 0.0) + cpu_pct
+
+
+def container_service_map(cluster, need=()):
+    """container id -> Swarm service name for every running task in the
+    cluster, via the manager. Refreshed when an unknown id shows up, at most
+    every CID_MAP_MIN_REFRESH_S."""
+    with _cid_lock:
+        entry = _cid_map.get(cluster)
+        fresh = entry and time.time() - entry["at"] < CID_MAP_MIN_REFRESH_S
+        if entry and (fresh or all(cid in entry["map"] for cid in need)):
+            return entry["map"]
+        mapping = {}
+        # `service ls` only prints truncated IDs, but tasks reference the full
+        # one, so resolve full ID -> name via `service inspect`.
+        ok, out, _ = run_docker(cluster, ["service", "ls", "-q"], timeout=10)
+        short_ids = out.split() if ok else []
+        svc_names = {}
+        if short_ids:
+            ok, out, _ = run_docker(cluster, ["service", "inspect", *short_ids, "--format", "{{.ID}} {{.Spec.Name}}"],
+                                    timeout=10)
+            svc_names = dict(line.split(" ", 1) for line in out.splitlines() if " " in line)
+        if svc_names:
+            ok, out, _ = run_docker(cluster, ["service", "ps", *svc_names.keys(), "-q", "--no-trunc",
+                                              "--filter", "desired-state=running"], timeout=15)
+            task_ids = sorted(set(out.split())) if ok else []
+            if task_ids:
+                ok, out, _ = run_docker(cluster, ["inspect", "--type", "task", "--format",
+                                                  "{{.Status.ContainerStatus.ContainerID}} {{.ServiceID}}", *task_ids],
+                                        timeout=15)
+                # Partial output is still useful if a task vanished mid-call.
+                for line in out.splitlines():
+                    parts = line.split()
+                    if len(parts) == 2 and parts[1] in svc_names:
+                        mapping[parts[0]] = svc_names[parts[1]]
+        _cid_map[cluster] = {"at": time.time(), "map": mapping}
+        return mapping
+
+
+def get_cadvisor_usage(cluster, hostname, ip, usage):
+    """Scrape one node's cAdvisor and add its Swarm task containers to `usage`.
+    CPU is in % of one core (like `docker stats`), so 250 = 2.5 cores. It needs
+    two scrapes, so it's None on the first poll after a container appears."""
+    try:
+        with urllib.request.urlopen(f"http://{ip}:{CADVISOR_PORT}/metrics", timeout=6) as resp:
+            text = resp.read().decode()
+    except Exception as e:
+        return str(e)
+
+    now = time.time()
+    ctrs = {}  # container id -> {"svc", "cpu", "ts", "mem"}
+    for line in text.splitlines():
+        if not line.startswith(("container_cpu_usage_seconds_total{", "container_memory_working_set_bytes{")):
+            continue
+        m = PROM_LINE_RE.match(line)
+        if not m:
+            continue
+        metric, raw_labels, value, ts_ms = m.groups()
+        labels = dict(PROM_LABEL_RE.findall(raw_labels))
+        cid = labels.get("id")
+        if not cid:
+            continue
+        svc, raw = labels.get(SWARM_SVC_LABEL), None
+        if not svc:
+            m_scope = DOCKER_SCOPE_RE.search(cid)
+            if not m_scope:
+                continue
+            raw = m_scope.group(1)  # container id, resolved to a service below
+        # Older cAdvisor builds can emit per-CPU series; only the total counts.
+        if labels.get("cpu", "total") != "total":
+            continue
+        try:
+            val = float(value)
+        except ValueError:
+            continue
+        c = ctrs.setdefault(cid, {"svc": svc, "raw": raw, "cpu": None, "ts": now, "mem": 0})
+        if metric == "container_cpu_usage_seconds_total":
+            c["cpu"] = val
+            # cAdvisor stamps each sample with its own collection time, which
+            # is more accurate than our poll time for computing the rate.
+            if ts_ms:
+                c["ts"] = int(ts_ms) / 1000.0
+        else:
+            c["mem"] = val
+
+    # Unlabelled series: resolve container id -> service, and drop containers
+    # that aren't Swarm tasks (plain `docker run`).
+    raw_ids = {c["raw"] for c in ctrs.values() if c["raw"]}
+    if raw_ids:
+        cmap = container_service_map(cluster, raw_ids)
+        for cid in list(ctrs):
+            raw = ctrs[cid]["raw"]
+            if raw:
+                if raw in cmap:
+                    ctrs[cid]["svc"] = cmap[raw]
+                else:
+                    del ctrs[cid]
+
+    key = (cluster, hostname)
+    with _ctr_cpu_lock:
+        prev_all = _ctr_cpu_cache.get(key, {})
+        new_all = {}
+        for cid, c in ctrs.items():
+            rate = None
+            prev = prev_all.get(cid)
+            if c["cpu"] is not None:
+                if prev:
+                    p_ts, p_cpu, p_rate = prev
+                    dt = c["ts"] - p_ts
+                    if dt < CPU_MIN_INTERVAL_S:
+                        rate = p_rate
+                        new_all[cid] = prev
+                    else:
+                        d = c["cpu"] - p_cpu
+                        rate = round(100 * d / dt, 1) if d >= 0 else None
+                        new_all[cid] = (c["ts"], c["cpu"], rate)
+                else:
+                    new_all[cid] = (c["ts"], c["cpu"], None)
+            _add_usage(usage, c["svc"], rate, c["mem"])
+        # Containers that went away are dropped from the cache.
+        _ctr_cpu_cache[key] = new_all
+    return None
+
+
+def parse_mem(s):
+    m = MEM_RE.match(s or "")
+    if not m:
+        return 0
+    return float(m.group(1)) * MEM_UNITS.get(m.group(2).lower(), 0)
+
+
+def get_docker_stats_usage(cluster, hostname, ip, usage):
+    """`docker stats` on one DMZ node over its TLS :2376. Container names are
+    "<service>.<slot-or-node-id>.<task-id>" for Swarm tasks."""
+    stats, err = run_docker_json_lines(cluster, ["stats", "--no-stream"], timeout=12, host=f"tcp://{ip}:2376")
+    if stats is None:
+        return err or "unreachable"
+    for s in stats:
+        parts = (s.get("Name") or "").rsplit(".", 2)
+        if len(parts) != 3:
+            continue  # not a Swarm task container
+        try:
+            cpu = float((s.get("CPUPerc") or "").rstrip("%"))
+        except ValueError:
+            cpu = None
+        _add_usage(usage, parts[0], cpu, parse_mem((s.get("MemUsage") or "").split("/")[0]))
+    return None
+
+
 def load_state():
     try:
         with open(STATE_FILE) as f:
@@ -412,6 +595,43 @@ def api_nodes(cluster):
         for n, m in zip(nodes, pool.map(fetch, nodes)):
             n["metrics"] = m
     return jsonify({"nodes": nodes})
+
+
+@app.route("/api/usage/<cluster>")
+def api_usage(cluster):
+    """Per-service CPU (% of one core) and memory, summed over all tasks on all
+    nodes. Internal nodes: cAdvisor (monitoring stack, host port 8080). DMZ
+    nodes: `docker stats` over :2376 (no cAdvisor there). Kept separate from
+    /api/stacks so a slow node can't delay the stack list."""
+    if cluster not in CLUSTERS:
+        return jsonify({"error": "unknown cluster"}), 404
+    fetch = get_cadvisor_usage if cluster == "internal" else get_docker_stats_usage
+    nodes = NODE_IPS.get(cluster, {})
+    per_node = {}
+
+    def one(item):
+        hostname, ip = item
+        u = {}
+        return hostname, u, fetch(cluster, hostname, ip, u)
+
+    with ThreadPoolExecutor(max_workers=max(len(nodes), 1)) as pool:
+        results = list(pool.map(one, nodes.items()))
+
+    usage, errors = {}, {}
+    for hostname, u, err in results:
+        if err:
+            errors[hostname] = err
+            continue
+        per_node[hostname] = u
+        for svc, v in u.items():
+            agg = usage.setdefault(svc, {"cpu_pct": None, "mem_bytes": 0, "tasks": 0})
+            agg["tasks"] += v["tasks"]
+            agg["mem_bytes"] += v["mem_bytes"]
+            if v["cpu_pct"] is not None:
+                agg["cpu_pct"] = round((agg["cpu_pct"] or 0.0) + v["cpu_pct"], 1)
+    if errors and not per_node:
+        return jsonify({"error": "; ".join(f"{h}: {e}" for h, e in errors.items())}), 502
+    return jsonify({"usage": usage, "errors": errors})
 
 
 @app.route("/api/compose-files")
