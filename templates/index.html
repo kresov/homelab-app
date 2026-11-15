@@ -488,7 +488,10 @@
   .ports a:hover { border-color: var(--muted); text-decoration: underline; }
   .ports .p-tgt, .ports .p-mode { color: var(--muted); font-variant-numeric: tabular-nums; }
   .ports .p-pub { display: inline-block; font-variant-numeric: tabular-nums; border: 1px solid var(--border); border-radius: 4px;
-                  padding: 0 0.3rem; margin: 0.1rem 0.2rem 0.1rem 0; background: var(--panel-2); white-space: nowrap; }
+                  padding: 0 0.3rem; margin: 0.1rem 0.2rem 0.1rem 0; background: var(--panel-2); white-space: nowrap; cursor: default; }
+  .ports .p-pub.host { border-style: dashed; }
+  td.ports.col-ports { white-space: nowrap; }
+  .ports a.p-pub { cursor: pointer; }
   .ports-inline { display: none; margin-top: 0.2rem; font-weight: 400; }
   .usage { white-space: nowrap; font-variant-numeric: tabular-nums; font-size: 0.78rem; line-height: 1.25; }
   .usage .u-mem { color: var(--muted); }
@@ -929,17 +932,19 @@ function portsHtml(svc) {
     const url = `${rs[0].https ? 'https' : 'http'}://${rs[0].host}`;
     return `<a class="p-pub" href="${esc(url)}" target="_blank" rel="noopener" title="${esc(`Traefik: ${rs.map(r => r.host).join(', ')}`)}">${esc(port)}</a>`;
   });
-  const merged = new Map();
+  // Published ports: one badge per external port showing just the number;
+  // container port, protocol(s) and mode go in the tooltip. Host-mode ports
+  // get a dashed border.
+  const byExt = new Map();
   for (const p of svc.Published || []) {
-    const k = `${p.published}|${p.target}|${p.mode}`;
-    if (merged.has(k)) merged.get(k).protos.push(p.protocol);
-    else merged.set(k, { ...p, protos: [p.protocol] });
+    if (!byExt.has(p.published)) byExt.set(p.published, []);
+    byExt.get(p.published).push(p);
   }
-  const pubs = [...merged.values()].map(p => {
-    const nums = p.published === p.target ? `${p.published}` : `${p.published}&rarr;${p.target}`;
-    const host = p.mode === 'host';
-    const title = host ? 'Published in host mode: only on the nodes running this service' : 'Published on every node via the ingress mesh';
-    return `<span class="p-pub" title="${title}">${nums}/${esc(p.protos.join('+'))}${host ? ' <span class="p-mode">host</span>' : ''}</span>`;
+  const pubs = [...byExt].map(([ext, ps]) => {
+    const host = ps.every(p => p.mode === 'host');
+    const lines = [...new Set(ps.map(p => `${ext} → container ${p.target}/${p.protocol}, ${
+      p.mode === 'host' ? 'host mode (only on nodes running this service)' : 'ingress (every node)'}`))];
+    return `<span class="p-pub${host ? ' host' : ''}" title="${esc(lines.join('\n'))}">${esc(ext)}</span>`;
   });
   badges.push(...pubs);
   return badges.join('');
@@ -1188,7 +1193,7 @@ function renderStacks(c) {
       </div>
       ${s.services_error ? `<div class="cluster-error">${esc(s.services_error)}</div>` : ''}
       <div class="stack-body" id="${id}-body">
-      <table><thead><tr><th>Service</th><th class="col-node">Node</th><th>Replicas</th><th title="CPU (% of one core) / memory, summed over all tasks">Usage</th><th class="col-ports" title="Container port behind Traefik (linked; hover for hostname) and published ports">Ports</th><th class="col-image">Image</th><th><span class="sr">Actions</span></th></tr></thead><tbody>`;
+      <table><thead><tr><th>Service</th><th class="col-node">Node</th><th>Replicas</th><th title="CPU (% of one core) / memory, summed over all tasks">Usage</th><th class="col-ports" title="Linked: container port behind Traefik (hover for hostname). Plain: published external port (hover for details; dashed = host mode)">Ports</th><th class="col-image">Image</th><th><span class="sr">Actions</span></th></tr></thead><tbody>`;
     for (const svc of services) {
       const nodes = svc.Nodes && svc.Nodes.length
         ? svc.Nodes.map(n => `<span class="node-badge">${esc(n)}</span>`).join('')
