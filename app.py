@@ -99,6 +99,38 @@ HOST_RULE_RE = re.compile(r"Host\(\s*`([^`]+)`\s*\)")
 _traefik_cache = {}  # cluster -> (mtimes_signature, routes)
 _traefik_lock = threading.Lock()
 
+# Short server-side cache shared by every open tab. Each poll otherwise spawns
+# ~15 docker CLI processes (~1.2s CPU per 10s cycle per tab), so N tabs cost
+# N times as much. Concurrent requests for the same key wait for one fetch.
+TTL_STACKS = 5
+TTL_NODES = 5
+TTL_USAGE = 20
+TTL_PORTS = 30
+_cache = {}          # key -> (ts, value)
+_cache_locks = {}    # key -> Lock (single-flight per key)
+_cache_guard = threading.Lock()
+
+
+def cached(key, ttl, fn):
+    with _cache_guard:
+        lock = _cache_locks.setdefault(key, threading.Lock())
+    with lock:
+        hit = _cache.get(key)
+        if hit and time.time() - hit[0] < ttl:
+            return hit[1]
+        value = fn()
+        _cache[key] = (time.time(), value)
+        return value
+
+
+def invalidate(cluster):
+    """Drop cached stack/port data for a cluster after an action, so the
+    UI's immediate re-poll shows the change instead of a 5s-old snapshot."""
+    with _cache_guard:
+        for key in list(_cache):
+            if key[0] in ("stacks", "ports") and key[1] == cluster:
+                _cache.pop(key, None)
+
 
 def run_docker(cluster, args, timeout=20, host=None):
     """Run a docker CLI command against a cluster. `host` overrides DOCKER_HOST
@@ -702,18 +734,29 @@ def index():
     return render_template("index.html", clusters=CLUSTERS)
 
 
-@app.route("/api/stacks/<cluster>")
-def api_stacks(cluster):
-    if cluster not in CLUSTERS:
-        return jsonify({"error": "unknown cluster"}), 404
+def cached_route(kind, ttl, compute):
+    """Route body for the polled GET endpoints: validate the cluster, then
+    serve compute(cluster) -> (payload, status) through the shared cache."""
+    def handler(cluster):
+        if cluster not in CLUSTERS:
+            return jsonify({"error": "unknown cluster"}), 404
+        payload, status = cached((kind, cluster), ttl, lambda: compute(cluster))
+        return jsonify(payload), status
+    return handler
+
+
+def compute_stacks(cluster):
     stacks, err = list_stacks_with_services(cluster)
     if stacks is None:
-        return jsonify({"error": err}), 502
+        return {"error": err}, 502
 
     all_service_names = [svc["Name"] for s in stacks for svc in s["services"]]
     with ThreadPoolExecutor(max_workers=2) as pool:
         f_nodes = pool.submit(get_service_nodes_bulk, cluster, all_service_names)
-        f_ports = pool.submit(get_service_ports_bulk, cluster, all_service_names)
+        # Ports rarely change; the key includes the service set, so a new or
+        # removed service still shows up on the next poll.
+        f_ports = pool.submit(cached, ("ports", cluster, tuple(sorted(all_service_names))), TTL_PORTS,
+                              lambda: get_service_ports_bulk(cluster, all_service_names))
         nodes_by_service, ports_by_service = f_nodes.result(), f_ports.result()
     for s in stacks:
         for svc in s["services"]:
@@ -721,16 +764,13 @@ def api_stacks(cluster):
             p = ports_by_service.get(svc["Name"], {})
             svc["Published"] = p.get("published", [])
             svc["Routes"] = p.get("routes", [])
-    return jsonify({"stacks": stacks})
+    return {"stacks": stacks}, 200
 
 
-@app.route("/api/nodes/<cluster>")
-def api_nodes(cluster):
-    if cluster not in CLUSTERS:
-        return jsonify({"error": "unknown cluster"}), 404
+def compute_nodes(cluster):
     nodes, err = run_docker_json_lines(cluster, ["node", "ls"], timeout=10)
     if nodes is None:
-        return jsonify({"error": err}), 502
+        return {"error": err}, 502
     ip_map = NODE_IPS.get(cluster, {})
     get_metrics = get_internal_node_metrics if cluster == "internal" else get_dmz_node_metrics
 
@@ -744,17 +784,14 @@ def api_nodes(cluster):
     with ThreadPoolExecutor(max_workers=max(len(nodes), 1)) as pool:
         for n, m in zip(nodes, pool.map(fetch, nodes)):
             n["metrics"] = m
-    return jsonify({"nodes": nodes})
+    return {"nodes": nodes}, 200
 
 
-@app.route("/api/usage/<cluster>")
-def api_usage(cluster):
+def compute_usage(cluster):
     """Per-service CPU (% of one core) and memory, summed over all tasks on all
     nodes. Internal nodes: cAdvisor (monitoring stack, host port 8080). DMZ
     nodes: `docker stats` over :2376 (no cAdvisor there). Kept separate from
     /api/stacks so a slow node can't delay the stack list."""
-    if cluster not in CLUSTERS:
-        return jsonify({"error": "unknown cluster"}), 404
     fetch = get_cadvisor_usage if cluster == "internal" else get_docker_stats_usage
     nodes = NODE_IPS.get(cluster, {})
     per_node = {}
@@ -780,8 +817,25 @@ def api_usage(cluster):
             if v["cpu_pct"] is not None:
                 agg["cpu_pct"] = round((agg["cpu_pct"] or 0.0) + v["cpu_pct"], 1)
     if errors and not per_node:
-        return jsonify({"error": "; ".join(f"{h}: {e}" for h, e in errors.items())}), 502
-    return jsonify({"usage": usage, "errors": errors})
+        return {"error": "; ".join(f"{h}: {e}" for h, e in errors.items())}, 502
+    return {"usage": usage, "errors": errors}, 200
+
+
+app.add_url_rule("/api/stacks/<cluster>", "api_stacks", cached_route("stacks", TTL_STACKS, compute_stacks))
+app.add_url_rule("/api/nodes/<cluster>", "api_nodes", cached_route("nodes", TTL_NODES, compute_nodes))
+app.add_url_rule("/api/usage/<cluster>", "api_usage", cached_route("usage", TTL_USAGE, compute_usage))
+
+
+@app.after_request
+def invalidate_after_action(response):
+    # Every POST is an action (scale/restart/deploy/stack stop+start/remove)
+    # on one cluster; the UI re-polls right after, so drop that cluster's
+    # cached stack list.
+    if request.method == "POST":
+        data = request.get_json(force=True, silent=True) or {}
+        if data.get("cluster") in CLUSTERS:
+            invalidate(data["cluster"])
+    return response
 
 
 @app.route("/api/compose-files")
