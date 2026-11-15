@@ -502,7 +502,11 @@
   .ports .p-pub { display: inline-block; font-variant-numeric: tabular-nums; border: 1px solid var(--border); border-radius: 4px;
                   padding: 0 0.3rem; margin: 0.1rem 0.2rem 0.1rem 0; background: var(--panel-2); white-space: nowrap; cursor: default; }
   .ports .p-pub.host { border-style: dashed; }
-  td.ports.col-ports { white-space: nowrap; }
+  /* Badges wrap onto more lines instead of stretching the row: min width keeps
+     ~3 badges per line (so short lists don't stack vertically), max ~5. */
+  .ports-wrap { display: flex; flex-wrap: wrap; gap: 0.2rem; min-width: 7.5rem; max-width: 12.5rem; }
+  .ports-wrap .p-pub { margin: 0; }
+  td.col-node { white-space: nowrap; }
   .ports a.p-pub { cursor: pointer; }
   .ports-inline { display: none; margin-top: 0.2rem; font-weight: 400; }
   .usage { white-space: nowrap; font-variant-numeric: tabular-nums; font-size: 0.78rem; line-height: 1.25; }
@@ -1235,7 +1239,7 @@ function renderStacks(c) {
         <td class="svc-name"><div class="svc-line">${st.dot}<span class="svc-label"><span title="${esc(svc.Name)} (${esc(svc.Mode)})">${esc(shortService(svc.Name, s.Name))}</span>${st.count}${svc.Mode === 'global' ? '<span class="mode-tag">global</span>' : ''}</span></div><div class="nodes-inline">${nodes}</div>${ports ? `<div class="ports ports-inline">${ports}</div>` : ''}</td>
         <td class="col-node">${nodes}</td>
         ${usageCell(c, svc)}
-        <td class="ports col-ports">${ports || '<span class="p-tgt" title="No Traefik route or published port">&ndash;</span>'}</td>
+        <td class="ports col-ports">${ports ? `<div class="ports-wrap">${ports}</div>` :'<span class="p-tgt" title="No Traefik route or published port">&ndash;</span>'}</td>
         <td class="image col-image" title="${esc(svc.Image)}">${esc(shortImage(svc.Image))}</td>
         <td class="svc-actions">
           ${b('svc-stop', 'stop', '&#9632;', 'Stop', stopped)}
