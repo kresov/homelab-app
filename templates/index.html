@@ -19,7 +19,7 @@
       root.dataset.mode = choice === 'light' || choice === 'dark' ? choice : (mq.matches ? 'dark' : 'light');
     };
     window.stackctlTheme = {
-      palettes: ['slate', 'sage', 'graphite'],
+      palettes: ['slate', 'classic', 'sage', 'graphite'],
       mode(c) { choice = c; resolve(); },
       palette(p) { root.dataset.palette = this.palettes.includes(p) ? p : 'slate'; },
     };
@@ -103,6 +103,73 @@
     --hover: rgba(255,255,255,0.045);
     --on-solid: #0F1318;
   }
+  /* Classic: the original stackctl colours (warm greys, green internal,
+     terracotta DMZ), kept as they were before the 2026-11-15 redesign. */
+  :root[data-palette="classic"][data-mode="light"] {
+    --bg: #E2E2E2;
+    --panel: #EEECEB;
+    --panel-2: #E6E3E2;
+    --surface: #F5F4F3;
+    --control: #FBFAF9;
+    --control-hover: #F0EEED;
+    --border: #CFCBC9;
+    --border-strong: #B9B4B2;
+    --text: #33413D;
+    --muted: #5A5E5D; /* original #636766, nudged to reach 4.5:1 */
+    --muted-rgb: 90,94,93;
+    --accent: #4F8058;
+    --accent-rgb: 79,128,88;
+    --accent-text: #3D6845;
+    --internal: #4F8058;
+    --internal-rgb: 79,128,88;
+    --dmz: #B4694B;
+    --dmz-rgb: 180,105,75;
+    --ok: #4F8058;
+    --ok-rgb: 79,128,88;
+    --ok-text: #3D6845;
+    --warn: #B8862E;
+    --warn-rgb: 184,134,46;
+    --warn-text: #7A540E;
+    --danger: #B23A3A;
+    --danger-rgb: 178,58,58;
+    --danger-text: #9E2E2E;
+    --shadow: rgba(51,65,61,0.35);
+    --hover: rgba(51,65,61,0.045);
+    --on-solid: #FFFFFF;
+  }
+  :root[data-palette="classic"][data-mode="dark"] {
+    --bg: #191D1C;
+    --panel: #222726;
+    --panel-2: #2A302E;
+    --surface: #282E2C;
+    --control: #303735;
+    --control-hover: #39413F;
+    --border: #3C4442;
+    --border-strong: #56605D;
+    --text: #E1E6E4;
+    --muted: #A4ACA9; /* original #9BA3A0, nudged to reach 4.5:1 */
+    --muted-rgb: 164,172,169;
+    --accent: #7DB287;
+    --accent-rgb: 125,178,135;
+    --accent-text: #93C79D;
+    --internal: #7DB287;
+    --internal-rgb: 125,178,135;
+    --dmz: #D98E6E;
+    --dmz-rgb: 217,142,110;
+    --ok: #7DB287;
+    --ok-rgb: 125,178,135;
+    --ok-text: #93C79D;
+    --warn: #D9A94F;
+    --warn-rgb: 217,169,79;
+    --warn-text: #E8C077;
+    --danger: #E06A6A;
+    --danger-rgb: 224,106,106;
+    --danger-text: #F08A8A;
+    --shadow: rgba(0,0,0,0.55);
+    --hover: rgba(255,255,255,0.04);
+    --on-solid: #141716;
+  }
+
   /* Refined sage: warm neutrals, sage internal, plum DMZ. Internal shares the
      "healthy" green by design. */
   :root[data-palette="sage"][data-mode="light"] {
@@ -621,6 +688,10 @@
         <button type="button" role="menuitemradio" data-palette-choice="slate" data-label="Slate">
           <span class="sw" aria-hidden="true"><i style="background:#2F6FD0"></i><i style="background:#7A52C7"></i><i style="background:#1F8A4C"></i></span>
           <span class="pal-text"><b>Slate + signal</b><small>Blue internal, violet DMZ</small></span>
+        </button>
+        <button type="button" role="menuitemradio" data-palette-choice="classic" data-label="Classic">
+          <span class="sw" aria-hidden="true"><i style="background:#4F8058"></i><i style="background:#B4694B"></i><i style="background:#B8862E"></i></span>
+          <span class="pal-text"><b>Classic</b><small>The original green and terracotta</small></span>
         </button>
         <button type="button" role="menuitemradio" data-palette-choice="sage" data-label="Sage">
           <span class="sw" aria-hidden="true"><i style="background:#3F7A4D"></i><i style="background:#8A4F7D"></i><i style="background:#A8741A"></i></span>
