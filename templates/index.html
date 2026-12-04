@@ -1245,6 +1245,7 @@ function renderStacks(c) {
           ${b('svc-stop', 'stop', '&#9632;', 'Stop', stopped)}
           ${b('svc-start', 'start', '&#9654;', 'Start', !stopped)}
           ${b('svc-restart', 'restart', '&#8635;', 'Restart', stopped)}
+          ${b('svc-upgrade', 'primary', '&#8679;', 'Upgrade', false)}
         </td>
       </tr>`;
     }
@@ -1452,6 +1453,19 @@ async function redeployStack(c, name) {
   if (res) action({ c, scope: 'stack', name, act: 'redeploy', label: `Deploying ${res.file} as ${name}`, path: '/api/deploy', body: { cluster: c, stack: name, file: res.file } });
 }
 
+async function upgradeService(c, name, stack) {
+  const s = findStack(c, stack);
+  const svc = s && s.services.find(x => x.Name === name);
+  const ref = svc ? String(svc.Image || '').split('@')[0] : '';
+  const ok = await openDialog({
+    title: `Upgrade ${name}?`,
+    body: `<p>Pulls the newest image for <code>${esc(ref || 'its current tag')}</code> and does a rolling update of <b>${esc(name)}</b> on ${esc(LABELS[c])}. If it's already on the newest image, nothing restarts.</p>`
+      + `<p class="note">A pinned version tag stays on that version. To move to a new version, change the tag in the compose file and redeploy.</p>`,
+    okLabel: 'Upgrade', okClass: 'solid-primary',
+  });
+  if (ok) action({ c, scope: 'svc', name, stack, act: 'svc-upgrade', label: `Upgrading ${name}`, path: '/api/upgrade', body: { cluster: c, service: name } });
+}
+
 async function deployNew() {
   const c = $('deployCluster').value;
   const file = $('deployFile').value;
@@ -1501,6 +1515,7 @@ function handleAct(b) {
       return action({ c, scope: 'svc', name, stack, act, label: `Starting ${name}`, path: '/api/scale', body: { cluster: c, service: name, replicas: null } });
     case 'svc-restart':
       return action({ c, scope: 'svc', name, stack, act, label: `Restarting ${name}`, path: '/api/restart', body: { cluster: c, service: name } });
+    case 'svc-upgrade': return upgradeService(c, name, stack);
     case 'stack-start':
       return action({ c, scope: 'stack', name, act, label: `Starting stack ${name}`, path: '/api/stack/start', body: { cluster: c, stack: name } });
     case 'stack-stop': return stopStack(c, name);

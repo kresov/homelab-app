@@ -959,6 +959,48 @@ def api_restart():
     return jsonify({"ok": ok, "output": (out.strip() or err.strip())})
 
 
+def service_image(cluster, service):
+    """The service's image as Swarm stores it ("repo:tag@sha256:..."), or None."""
+    ok, out, _ = run_docker(cluster, ["service", "inspect", service,
+                                      "--format", "{{.Spec.TaskTemplate.ContainerSpec.Image}}"])
+    return out.strip() if ok and out.strip() else None
+
+
+def short_digest(ref):
+    d = ref.partition("@")[2]
+    return d[:19] + "…" if d else "no digest"
+
+
+@app.route("/api/upgrade", methods=["POST"])
+def api_upgrade():
+    """Move a service to the newest image for its tag. Swarm pins the digest at
+    deploy time, so a --force restart keeps the old image; --image with the
+    bare repo:tag makes the CLI ask the registry for the current digest. If
+    the digest hasn't changed, Swarm sees no change and nothing restarts."""
+    values, error = parse_request("cluster", "service")
+    if error:
+        return error
+    cluster, service = values["cluster"], values["service"]
+    old = service_image(cluster, service)
+    if old is None:
+        return jsonify({"ok": False, "output": f"no such service: {service}"}), 404
+    ref = old.partition("@")[0]
+    ok, out, err = run_docker(cluster, ["service", "update", "--detach", "--image", ref, service], timeout=60)
+    if not ok:
+        return jsonify({"ok": False, "output": err.strip() or out.strip()})
+    if "could not be accessed on a registry" in err:
+        # Registry down or rate-limited: the spec now has no digest, and each
+        # node runs whatever copy of the tag it has cached.
+        return jsonify({"ok": False, "output": f"{service}: couldn't resolve {ref} on its registry, "
+                                               f"so the service is now unpinned.\n{err.strip()}"})
+    new = service_image(cluster, service) or ""
+    if new == old:
+        msg = f"{service}: already on the newest {ref} ({short_digest(old)})"
+    else:
+        msg = f"{service}: {ref} {short_digest(old)} → {short_digest(new)}, rolling update started"
+    return jsonify({"ok": True, "output": msg})
+
+
 @app.route("/api/deploy", methods=["POST"])
 def api_deploy():
     values, error = parse_request("cluster", "stack", "file")
