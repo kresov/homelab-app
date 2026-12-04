@@ -974,9 +974,11 @@ def short_digest(ref):
 @app.route("/api/upgrade", methods=["POST"])
 def api_upgrade():
     """Move a service to the newest image for its tag. Swarm pins the digest at
-    deploy time, so a --force restart keeps the old image; --image with the
-    bare repo:tag makes the CLI ask the registry for the current digest. If
-    the digest hasn't changed, Swarm sees no change and nothing restarts."""
+    deploy time, so a --force restart keeps the old image. We ask the daemon
+    for the tag's current digest and set repo:tag@digest explicitly: the
+    docker-cli 29 in this image no longer resolves digests for `service
+    update`, and a bare tag would leave the service unpinned (each node then
+    runs whatever copy of the tag it has cached)."""
     values, error = parse_request("cluster", "service")
     if error:
         return error
@@ -985,20 +987,19 @@ def api_upgrade():
     if old is None:
         return jsonify({"ok": False, "output": f"no such service: {service}"}), 404
     ref = old.partition("@")[0]
-    ok, out, err = run_docker(cluster, ["service", "update", "--detach", "--image", ref, service], timeout=60)
+    dist, err = docker_api(cluster, f"/distribution/{quote(ref, safe='/:')}/json", timeout=30)
+    digest = ((dist or {}).get("Descriptor") or {}).get("digest")
+    if not digest:
+        return jsonify({"ok": False, "output": f"{service}: couldn't look up {ref} on its registry, "
+                                               f"nothing changed. {err or ''}".strip()})
+    new = f"{ref}@{digest}"
+    if new == old:
+        return jsonify({"ok": True, "output": f"{service}: already on the newest {ref} ({short_digest(old)})"})
+    ok, out, err = run_docker(cluster, ["service", "update", "--detach", "--image", new, service], timeout=60)
     if not ok:
         return jsonify({"ok": False, "output": err.strip() or out.strip()})
-    if "could not be accessed on a registry" in err:
-        # Registry down or rate-limited: the spec now has no digest, and each
-        # node runs whatever copy of the tag it has cached.
-        return jsonify({"ok": False, "output": f"{service}: couldn't resolve {ref} on its registry, "
-                                               f"so the service is now unpinned.\n{err.strip()}"})
-    new = service_image(cluster, service) or ""
-    if new == old:
-        msg = f"{service}: already on the newest {ref} ({short_digest(old)})"
-    else:
-        msg = f"{service}: {ref} {short_digest(old)} → {short_digest(new)}, rolling update started"
-    return jsonify({"ok": True, "output": msg})
+    return jsonify({"ok": True, "output": f"{service}: {ref} {short_digest(old)} → {short_digest(new)}, "
+                                          f"rolling update started"})
 
 
 @app.route("/api/deploy", methods=["POST"])
