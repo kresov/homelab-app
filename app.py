@@ -959,47 +959,172 @@ def api_restart():
     return jsonify({"ok": ok, "output": (out.strip() or err.strip())})
 
 
-def service_image(cluster, service):
-    """The service's image as Swarm stores it ("repo:tag@sha256:..."), or None."""
-    ok, out, _ = run_docker(cluster, ["service", "inspect", service,
-                                      "--format", "{{.Spec.TaskTemplate.ContainerSpec.Image}}"])
-    return out.strip() if ok and out.strip() else None
+# ---------- image upgrades ----------
+# Swarm pins a service's image to a digest at deploy time, so a --force restart
+# keeps the old image. Upgrading means asking the daemon for the tag's current
+# digest (GET /distribution/<ref>/json) and setting repo:tag@digest explicitly.
+# The docker-cli 29 in this image no longer resolves digests for `service
+# update`, and a bare tag would leave the service unpinned (each node then runs
+# whatever copy of the tag it has cached).
+DIGEST_RE = re.compile(r"^sha256:[0-9a-f]{64}$")
+VERSION_LABELS = ("org.opencontainers.image.version", "org.label-schema.version")
+# Image names (last path segment, before the tag) that hold data. The stack
+# dialog leaves these unticked: a loose tag like redis:alpine can jump a major
+# version, which is a migration, not a routine upgrade.
+DB_IMAGES = ("postgres", "postgis", "timescaledb", "mariadb", "mysql", "mongo", "redis", "valkey",
+             "elasticsearch", "opensearch", "wazuh-indexer", "influxdb", "clickhouse")
+MAX_CHECK = 50
 
 
-def short_digest(ref):
-    d = ref.partition("@")[2]
-    return d[:19] + "…" if d else "no digest"
+def service_spec(cluster, service):
+    svc, _ = docker_api(cluster, f"/services/{quote(service, safe='')}")
+    return (svc or {}).get("Spec")
+
+
+def spec_image(spec):
+    return ((spec.get("TaskTemplate") or {}).get("ContainerSpec") or {}).get("Image") or ""
+
+
+def image_repo(ref):
+    """"127.0.0.1:5000/stackctl:latest" -> "127.0.0.1:5000/stackctl" (a ':' before
+    the last '/' is a registry port, not a tag)."""
+    head, _, tail = ref.rpartition("/")
+    return (head + "/" if head else "") + tail.split(":")[0]
+
+
+def is_db_image(ref):
+    name = image_repo(ref).rsplit("/", 1)[-1]
+    return name.startswith(DB_IMAGES)
+
+
+def short_digest(value):
+    d = (value or "").rpartition("@")[2]
+    return d[:19] + "…" if d.startswith("sha256:") else "no digest"
+
+
+def registry_digest(cluster, ref):
+    """(digest, None) for the tag's current digest on its registry, or (None, error)."""
+    dist, err = docker_api(cluster, f"/distribution/{quote(ref, safe='/:')}/json", timeout=30)
+    digest = ((dist or {}).get("Descriptor") or {}).get("digest")
+    return (digest, None) if digest else (None, err or "no digest in the registry's answer")
+
+
+def image_details(cluster, image):
+    """Version label and build date of the running image, if some node we can
+    reach has it cached: internal only sees this node's images (no remote API
+    there); DMZ tries the VIP and then each node."""
+    hosts = [None]
+    if cluster == "dmz":
+        hosts += [f"tcp://{ip}:2376" for ip in NODE_IPS["dmz"].values()]
+    for host in hosts:
+        info, _ = docker_api(cluster, f"/images/{quote(image, safe='/:@')}/json", timeout=5, host=host)
+        if info:
+            labels = (info.get("Config") or {}).get("Labels") or {}
+            return {"version": next((labels[k] for k in VERSION_LABELS if labels.get(k)), None),
+                    "created": (info.get("Created") or "")[:10] or None}
+    return {"version": None, "created": None}
+
+
+def check_service(cluster, service):
+    """Read-only: what the service runs and whether its tag has a newer image."""
+    spec = service_spec(cluster, service)
+    if spec is None:
+        return {"service": service, "status": "error", "error": "no such service"}
+    image = spec_image(spec)
+    ref, _, running = image.partition("@")
+    out = {"service": service, "ref": ref, "running": running or None, "newest": None,
+           "db": is_db_image(ref), "stack": (spec.get("Labels") or {}).get("com.docker.stack.namespace")}
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        f_digest = pool.submit(registry_digest, cluster, ref)
+        f_details = pool.submit(image_details, cluster, image)
+        newest, err = f_digest.result()
+        out.update(f_details.result())
+    out["newest"] = newest
+    if not newest:
+        out.update(status="error", error=err)
+    elif not running:
+        out["status"] = "unpinned"
+    else:
+        out["status"] = "current" if newest == running else "update"
+    return out
+
+
+def upgrade_service(cluster, service, expected=None, stack=None):
+    """Upgrade one service to the newest image for its tag. `expected` is the
+    digest the user was shown; if the registry has moved on since, skip rather
+    than deploy an image they didn't see. Returns (ok, message, http_status)."""
+    spec = service_spec(cluster, service)
+    if spec is None:
+        return False, f"no such service: {service}", 404
+    if stack and (spec.get("Labels") or {}).get("com.docker.stack.namespace") != stack:
+        return False, f"{service}: not part of stack {stack}, skipped", 400
+    old = spec_image(spec)
+    ref = old.partition("@")[0]
+    digest, err = registry_digest(cluster, ref)
+    if not digest:
+        return False, f"{service}: couldn't look up {ref} on its registry, nothing changed. {err}", 200
+    if expected and digest != expected:
+        return False, (f"{service}: {ref} changed again since the check (now {short_digest(digest)}), "
+                       f"skipped. Check again and retry."), 200
+    new = f"{ref}@{digest}"
+    if new == old:
+        return True, f"{service}: already on the newest {ref} ({short_digest(old)})", 200
+    ok, out, err = run_docker(cluster, ["service", "update", "--detach", "--image", new, service], timeout=60)
+    if not ok:
+        return False, f"{service}: {err.strip() or out.strip()}", 200
+    return True, f"{service}: {ref} {short_digest(old)} → {short_digest(new)}, rolling update started", 200
+
+
+def expected_digest(value):
+    return value if isinstance(value, str) and DIGEST_RE.match(value) else None
+
+
+@app.route("/api/image-check/<cluster>")
+def api_image_check(cluster):
+    """Read-only check for ?service=a&service=b...: running vs newest digest,
+    plus version label and build date where known. Called when a service menu
+    or the stack upgrade dialog opens, never by the poll loop."""
+    if cluster not in CLUSTERS:
+        return jsonify({"error": "unknown cluster"}), 404
+    names = request.args.getlist("service")
+    if not names or len(names) > MAX_CHECK or not all(NAME_RE.match(n) for n in names):
+        return jsonify({"error": "invalid or missing service"}), 400
+    with ThreadPoolExecutor(max_workers=min(6, len(names))) as pool:
+        return jsonify({"services": list(pool.map(lambda n: check_service(cluster, n), names))})
 
 
 @app.route("/api/upgrade", methods=["POST"])
 def api_upgrade():
-    """Move a service to the newest image for its tag. Swarm pins the digest at
-    deploy time, so a --force restart keeps the old image. We ask the daemon
-    for the tag's current digest and set repo:tag@digest explicitly: the
-    docker-cli 29 in this image no longer resolves digests for `service
-    update`, and a bare tag would leave the service unpinned (each node then
-    runs whatever copy of the tag it has cached)."""
     values, error = parse_request("cluster", "service")
     if error:
         return error
-    cluster, service = values["cluster"], values["service"]
-    old = service_image(cluster, service)
-    if old is None:
-        return jsonify({"ok": False, "output": f"no such service: {service}"}), 404
-    ref = old.partition("@")[0]
-    dist, err = docker_api(cluster, f"/distribution/{quote(ref, safe='/:')}/json", timeout=30)
-    digest = ((dist or {}).get("Descriptor") or {}).get("digest")
-    if not digest:
-        return jsonify({"ok": False, "output": f"{service}: couldn't look up {ref} on its registry, "
-                                               f"nothing changed. {err or ''}".strip()})
-    new = f"{ref}@{digest}"
-    if new == old:
-        return jsonify({"ok": True, "output": f"{service}: already on the newest {ref} ({short_digest(old)})"})
-    ok, out, err = run_docker(cluster, ["service", "update", "--detach", "--image", new, service], timeout=60)
-    if not ok:
-        return jsonify({"ok": False, "output": err.strip() or out.strip()})
-    return jsonify({"ok": True, "output": f"{service}: {ref} {short_digest(old)} → {short_digest(new)}, "
-                                          f"rolling update started"})
+    data = request.get_json(force=True, silent=True) or {}
+    ok, msg, status = upgrade_service(values["cluster"], values["service"], expected_digest(data.get("digest")))
+    return jsonify({"ok": ok, "output": msg}), status
+
+
+@app.route("/api/stack/upgrade", methods=["POST"])
+def api_stack_upgrade():
+    """Upgrade the services the user ticked in the stack dialog, one after
+    another: [{name, digest}], digest being what the dialog showed."""
+    values, error = parse_request("cluster", "stack")
+    if error:
+        return error
+    data = request.get_json(force=True, silent=True) or {}
+    items = data.get("services")
+    if not isinstance(items, list) or not items or len(items) > MAX_CHECK:
+        return jsonify({"ok": False, "output": "no services to upgrade"}), 400
+    outputs, all_ok = [], True
+    for item in items:
+        name = (item or {}).get("name") if isinstance(item, dict) else None
+        if not isinstance(name, str) or not NAME_RE.match(name):
+            return jsonify({"ok": False, "output": "invalid service name"}), 400
+    for item in items:
+        ok, msg, _ = upgrade_service(values["cluster"], item["name"], expected_digest(item.get("digest")),
+                                     stack=values["stack"])
+        all_ok = all_ok and ok
+        outputs.append(msg)
+    return jsonify({"ok": all_ok, "output": "\n".join(outputs)})
 
 
 @app.route("/api/deploy", methods=["POST"])

@@ -610,6 +610,21 @@
   .menu-pop button { width: 100%; border-color: transparent; background: transparent; justify-content: flex-start; padding: 0.45rem 0.6rem; }
   .menu-pop button:hover { background: var(--hover); border-color: transparent; }
   .menu-pop button.danger { color: var(--danger-text); }
+  /* The service table scrolls sideways, which would clip a dropdown inside it,
+     so the service menu is one page-level popup placed next to its button. */
+  .svc-pop { position: fixed; right: auto; top: 0; left: 0; z-index: 20; min-width: 260px; max-width: min(360px, calc(100vw - 16px)); }
+  .svc-pop[hidden] { display: none; }
+  .svc-actions button.dots { letter-spacing: 0.05em; }
+  .svc-actions button.dots .lbl { display: none; }
+  .img-info { padding: 0.4rem 0.6rem 0.5rem; font-size: 0.8rem; border-bottom: 1px solid var(--border); margin-bottom: 0.15rem; }
+  .img-info .ii-row { display: flex; gap: 0.6rem; padding: 0.12rem 0; }
+  .img-info .ii-row > span:first-child { color: var(--muted); min-width: 4.2rem; flex: none; }
+  .img-info code { overflow-wrap: anywhere; font-size: 0.78rem; }
+  .img-info .ii-status { margin-top: 0.35rem; font-weight: 600; display: flex; align-items: center; gap: 0.35rem; overflow-wrap: anywhere; }
+  .ii-status.ok { color: var(--ok-text); }
+  .ii-status.upd { color: var(--accent-text); }
+  .ii-status.warn { color: var(--warn-text); }
+  .ii-status.err { color: var(--danger-text); font-weight: 500; }
 
   /* ---------- node cards ---------- */
   .node-strip { display: flex; gap: 0.6rem; flex-wrap: wrap; margin-bottom: 1rem; }
@@ -737,6 +752,15 @@
   #dlgBody p { margin: 0 0 0.7rem; }
   #dlgBody ul { margin: 0 0 0.8rem; padding-left: 1.2rem; max-height: 9rem; overflow: auto; color: var(--muted); font-size: 0.82rem; }
   #dlgBody .note { color: var(--warn-text); font-size: 0.82rem; }
+  #dlgBody ul.upg-list { list-style: none; padding: 0; max-height: 50vh; color: var(--text); }
+  .upg-list li { padding: 0.35rem 0; border-bottom: 1px solid var(--border); }
+  .upg-list li:last-child { border-bottom: 0; }
+  .upg-list label { display: flex; gap: 0.5rem; align-items: baseline; cursor: pointer; }
+  .upg-list li.muted { color: var(--muted); }
+  .upg-list .u-name { font-weight: 600; }
+  .upg-list .u-meta { display: block; color: var(--muted); font-size: 0.78rem; overflow-wrap: anywhere; }
+  .upg-list .u-st { margin-left: auto; white-space: nowrap; font-size: 0.78rem; font-weight: 600; }
+  .u-st.upd { color: var(--accent-text); } .u-st.ok { color: var(--ok-text); } .u-st.err { color: var(--danger-text); } .u-st.db { color: var(--warn-text); }
   .field { display: flex; flex-direction: column; gap: 0.35rem; font-size: 0.84rem; margin-bottom: 0.7rem; }
   .field select, .field input { width: 100%; }
   .dlg-actions { display: flex; justify-content: flex-end; gap: 0.5rem; margin-top: 1rem; }
@@ -818,6 +842,7 @@
 </main>
 
 <div id="toasts" aria-live="polite"></div>
+<div id="svcPop" class="menu-pop svc-pop" role="menu" hidden></div>
 
 <details id="drawer">
   <summary>
@@ -867,6 +892,8 @@ let expanded = new Set(load('stackctl.expanded', []));
 let filterQ = '';
 let problemsOnly = !!load('stackctl.problemsOnly', false);
 let openMenu = null;
+const imgInfo = new Map();      // "<cluster>|<service>" -> {loading} | {data}
+let svcPop = null;              // open service menu: {c, name, stack}
 let composeFiles = [];
 let pollTimer = null, polling = false, pollAgain = false;
 let unreadFails = 0;
@@ -1210,8 +1237,9 @@ function renderStacks(c) {
                      title: `Stop every service in ${s.Name}`, disabled: lock || agg.label === 'stopped' || agg.label === 'empty',
                      loading: stackAct === 'stack-stop' })}
           <details class="menu${lock ? ' disabled' : ''}" data-menu="${esc(key)}"${openMenu === key && !lock ? ' open' : ''}>
-            <summary title="More actions" aria-label="More actions for ${esc(s.Name)}">${stackAct === 'redeploy' || stackAct === 'remove' ? '<span class="spin" aria-hidden="true"></span>' : '&middot;&middot;&middot;'}</summary>
+            <summary title="More actions" aria-label="More actions for ${esc(s.Name)}">${['redeploy', 'remove', 'stack-upgrade'].includes(stackAct) ? '<span class="spin" aria-hidden="true"></span>' : '&middot;&middot;&middot;'}</summary>
             <div class="menu-pop">
+              ${button({ act: 'stack-upgrade', c, name: s.Name, cls: '', icon: '&#8679;', label: 'Upgrade images&hellip;', disabled: lock || !s.services.length })}
               ${button({ act: 'redeploy', c, name: s.Name, cls: '', icon: '&#8635;', label: 'Redeploy&hellip;', disabled: lock })}
               ${button({ act: 'remove', c, name: s.Name, cls: 'danger', icon: '&#10005;', label: 'Remove stack&hellip;', disabled: lock })}
             </div>
@@ -1231,7 +1259,7 @@ function renderStacks(c) {
       const cls = [isUnhealthy(svc) ? 'bad' : '', svcMatches(svc) ? 'match' : ''].filter(Boolean).join(' ');
       const b = (act, kls, icon, label, disabled) => button({
         act, c, name: svc.Name, stack: s.Name, cls: kls, icon, label, title: `${label} ${svc.Name}`,
-        disabled: rowLock || disabled, loading: svcAct === act,
+        disabled: rowLock || disabled, loading: svcAct === act || (act === 'svc-menu' && svcAct === 'svc-upgrade'),
       });
       const ports = portsHtml(svc);
       const st = svcStatus(svc);
@@ -1245,13 +1273,14 @@ function renderStacks(c) {
           ${b('svc-stop', 'stop', '&#9632;', 'Stop', stopped)}
           ${b('svc-start', 'start', '&#9654;', 'Start', !stopped)}
           ${b('svc-restart', 'restart', '&#8635;', 'Restart', stopped)}
-          ${b('svc-upgrade', 'primary', '&#8679;', 'Upgrade', false)}
+          ${b('svc-menu', 'dots', '&middot;&middot;&middot;', 'Image and upgrade:', false)}
         </td>
       </tr>`;
     }
     html += `</tbody></table></div></div>`;
   }
   keepFocus(() => { box.innerHTML = html; });
+  if (svcPop && svcPop.c === c) placeSvcPop();
 }
 
 // ---------- polling ----------
@@ -1453,17 +1482,158 @@ async function redeployStack(c, name) {
   if (res) action({ c, scope: 'stack', name, act: 'redeploy', label: `Deploying ${res.file} as ${name}`, path: '/api/deploy', body: { cluster: c, stack: name, file: res.file } });
 }
 
+// ---------- image check / upgrade ----------
+const IMG_INFO_TTL_MS = 60000;   // reuse a registry check this long before asking again
+function shortDigest(d) { d = String(d || ''); return d.startsWith('sha256:') ? d.slice(0, 19) + '…' : 'no digest'; }
+function findSvc(c, stack, name) { const s = findStack(c, stack); return s && s.services.find(x => x.Name === name); }
+
+async function checkImages(c, names) {
+  const q = names.map(n => 'service=' + encodeURIComponent(n)).join('&');
+  return api(`/api/image-check/${c}?${q}`);
+}
+
+// Fetch (or refetch) one service's image info for its menu.
+async function loadImgInfo(c, name, force) {
+  const key = `${c}|${name}`;
+  const cur = imgInfo.get(key);
+  if (cur && (cur.loading || (!force && Date.now() - cur.at < IMG_INFO_TTL_MS))) return;
+  imgInfo.set(key, { loading: true });
+  renderSvcPop();
+  const data = await checkImages(c, [name]);
+  const info = (data.services || [])[0] || { status: 'error', error: data.error || 'no answer' };
+  imgInfo.set(key, { data: info, at: Date.now() });
+  renderSvcPop();
+}
+
+function forgetImgInfo(c, names) { for (const n of names) imgInfo.delete(`${c}|${n}`); }
+
+function svcTrigger() {
+  return svcPop && document.querySelector(`[data-fid="svc-menu|${svcPop.c}|${CSS.escape(svcPop.name)}"]`);
+}
+
+function openSvcPop(c, name, stack) {
+  for (const d of document.querySelectorAll('details.menu[open]')) d.open = false;
+  openMenu = null;
+  svcPop = { c, name, stack };
+  renderSvcPop();
+  loadImgInfo(c, name, false);
+}
+
+function closeSvcPop(focus) {
+  const trig = svcTrigger();
+  svcPop = null;
+  $('svcPop').hidden = true;
+  if (trig) { trig.setAttribute('aria-expanded', 'false'); if (focus) trig.focus(); }
+}
+
+function renderSvcPop() {
+  const pop = $('svcPop');
+  if (!svcPop) return;
+  const { c, name, stack } = svcPop;
+  const svc = findSvc(c, stack, name);
+  if (!svc) { closeSvcPop(false); return; }
+  const entry = imgInfo.get(`${c}|${name}`);
+  const d = entry && entry.data;
+  const ref = d && d.ref || String(svc.Image || '').split('@')[0];
+  const running = d ? d.running : String(svc.Image || '').split('@')[1];
+  let status, cls = '', canUp = false;
+  if (!d) status = '<span class="spin" aria-hidden="true"></span>Checking the registry&hellip;';
+  else if (d.status === 'current') { status = '&#10003; Up to date'; cls = 'ok'; }
+  else if (d.status === 'update') { status = `Update available: ${esc(shortDigest(d.newest))}`; cls = 'upd'; canUp = true; }
+  else if (d.status === 'unpinned') { status = 'Not pinned to a digest'; cls = 'warn'; canUp = true; }
+  else { status = `Couldn't check: ${esc(d.error || 'unknown error')}`; cls = 'err'; }
+  const version = d ? (d.version || 'not labelled') : '&hellip;';
+  pop.innerHTML = `<div class="img-info">
+      <div class="ii-row"><span>Image</span><code>${esc(ref)}</code></div>
+      <div class="ii-row"><span>Version</span><span>${d ? esc(version) : version}</span></div>
+      ${d && d.created ? `<div class="ii-row"><span>Built</span><span>${esc(d.created)}</span></div>` : ''}
+      <div class="ii-row"><span>Running</span><code>${esc(shortDigest(running))}</code></div>
+      <div class="ii-status ${cls}">${status}</div>
+    </div>
+    ${button({ act: 'svc-upgrade', c, name, stack, cls: '', icon: '&#8679;', label: 'Upgrade&hellip;', disabled: !canUp || !!busy.get(`${c}|svc|${name}`) })}
+    ${button({ act: 'svc-check', c, name, stack, cls: '', icon: '&#8635;', label: 'Check again', disabled: !d })}`;
+  pop.setAttribute('aria-label', `Image of ${name}`);
+  pop.hidden = false;
+  placeSvcPop();
+}
+
+// Fixed position next to the row's ··· button; flips above it near the bottom
+// of the window. Re-run after every re-render (the button is recreated).
+function placeSvcPop() {
+  const pop = $('svcPop');
+  if (!svcPop || pop.hidden) return;
+  const trig = svcTrigger();
+  if (!trig || !trig.offsetParent) { closeSvcPop(false); return; }
+  trig.setAttribute('aria-expanded', 'true');
+  const r = trig.getBoundingClientRect();
+  const w = pop.offsetWidth, h = pop.offsetHeight;
+  const left = Math.max(8, Math.min(r.right - w, window.innerWidth - w - 8));
+  let top = r.bottom + 4;
+  if (top + h > window.innerHeight - 8 && r.top - 4 - h > 8) top = r.top - 4 - h;
+  pop.style.left = `${left}px`;
+  pop.style.top = `${top}px`;
+}
+
 async function upgradeService(c, name, stack) {
-  const s = findStack(c, stack);
-  const svc = s && s.services.find(x => x.Name === name);
-  const ref = svc ? String(svc.Image || '').split('@')[0] : '';
+  const svc = findSvc(c, stack, name);
+  const d = (imgInfo.get(`${c}|${name}`) || {}).data || {};
+  const ref = d.ref || (svc ? String(svc.Image || '').split('@')[0] : '');
   const ok = await openDialog({
     title: `Upgrade ${name}?`,
-    body: `<p>Pulls the newest image for <code>${esc(ref || 'its current tag')}</code> and does a rolling update of <b>${esc(name)}</b> on ${esc(LABELS[c])}. If it's already on the newest image, nothing restarts.</p>`
+    body: `<p>Moves <b>${esc(name)}</b> on ${esc(LABELS[c])} to the newest image for <code>${esc(ref || 'its current tag')}</code> with a rolling update.</p>`
+      + (d.newest ? `<p>${esc(shortDigest(d.running))} &rarr; <b>${esc(shortDigest(d.newest))}</b></p>` : '')
       + `<p class="note">A pinned version tag stays on that version. To move to a new version, change the tag in the compose file and redeploy.</p>`,
     okLabel: 'Upgrade', okClass: 'solid-primary',
   });
-  if (ok) action({ c, scope: 'svc', name, stack, act: 'svc-upgrade', label: `Upgrading ${name}`, path: '/api/upgrade', body: { cluster: c, service: name } });
+  if (!ok) return;
+  await action({ c, scope: 'svc', name, stack, act: 'svc-upgrade', label: `Upgrading ${name}`, path: '/api/upgrade',
+                 body: { cluster: c, service: name, digest: d.newest || null } });
+  forgetImgInfo(c, [name]);
+}
+
+async function upgradeStack(c, name) {
+  const s = findStack(c, name);
+  if (!s || !s.services.length) return;
+  const t = toast(`Checking images in ${name}…`, 'pending');
+  const data = await checkImages(c, s.services.map(x => x.Name));
+  if (!data.services) { t.update(`Couldn't check images in ${name}`, 'fail', data.error || 'failed'); return; }
+  t.remove();
+  for (const d of data.services) imgInfo.set(`${c}|${d.service}`, { data: d, at: Date.now() });
+  const todo = data.services.filter(d => d.status === 'update' || d.status === 'unpinned');
+  const errors = data.services.filter(d => d.status === 'error');
+  if (!todo.length) {
+    const msg = data.services.map(d => `${shortService(d.service, name)}: ${d.status === 'error' ? `couldn't check (${d.error})` : 'up to date'}`).join('\n');
+    const title = errors.length ? `${name}: nothing to upgrade, ${errors.length} couldn't be checked` : `${name}: every image is up to date`;
+    const kind = errors.length ? 'fail' : 'ok';
+    toast(title, kind).update(title, kind, msg);
+    return;
+  }
+  const order = { update: 0, unpinned: 0, error: 1, current: 2 };
+  const rows = [...data.services].sort((a, b) => order[a.status] - order[b.status] || a.service.localeCompare(b.service)).map(d => {
+    const short = esc(shortService(d.service, name));
+    const meta = `<span class="u-meta">${esc(d.ref || '')}${d.version ? ` &middot; ${esc(d.version)}` : ''}</span>`;
+    if (d.status === 'update' || d.status === 'unpinned') {
+      const st = d.db ? '<span class="u-st db">database: tick to include</span>'
+        : `<span class="u-st upd">${d.status === 'update' ? 'update available' : 'not pinned'}</span>`;
+      return `<li><label><input type="checkbox" name="svc:${esc(d.service)}" value="${esc(d.newest)}"${d.db ? '' : ' checked'}>
+        <span><span class="u-name">${short}</span>${meta}</span>${st}</label></li>`;
+    }
+    const st = d.status === 'current' ? '<span class="u-st ok">up to date</span>' : `<span class="u-st err" title="${esc(d.error)}">couldn't check</span>`;
+    return `<li class="muted"><label><input type="checkbox" disabled><span><span class="u-name">${short}</span>${meta}</span>${st}</label></li>`;
+  }).join('');
+  const res = await openDialog({
+    title: `Upgrade images in ${name}`,
+    body: `<p>${todo.length} of ${data.services.length} service${data.services.length === 1 ? '' : 's'} in <b>${esc(name)}</b> on ${esc(LABELS[c])} can move to a newer image. Ticked ones are upgraded one after another with rolling updates.</p>`
+      + `<ul class="upg-list">${rows}</ul>`
+      + (todo.some(d => d.db) ? `<p class="note">Database images are left unticked: a loose tag like <code>redis:alpine</code> can jump a major version.</p>` : ''),
+    okLabel: 'Upgrade', okClass: 'solid-primary',
+    validate: v => Object.keys(v).some(k => k.startsWith('svc:')),
+  });
+  if (!res) return;
+  const services = Object.entries(res).filter(([k]) => k.startsWith('svc:')).map(([k, v]) => ({ name: k.slice(4), digest: v }));
+  await action({ c, scope: 'stack', name, act: 'stack-upgrade', label: `Upgrading ${services.length} image${services.length === 1 ? '' : 's'} in ${name}`,
+                 path: '/api/stack/upgrade', body: { cluster: c, stack: name, services } });
+  forgetImgInfo(c, services.map(x => x.name));
 }
 
 async function deployNew() {
@@ -1507,6 +1677,7 @@ function handleAct(b) {
   const { act, c, name, stack } = b.dataset;
   const menu = b.closest('details.menu');
   if (menu) { menu.open = false; openMenu = null; }
+  if (b.closest('#svcPop') && act !== 'svc-check') closeSvcPop(false);
   switch (act) {
     case 'toggle': return toggleStack(b.dataset.key);
     case 'svc-stop':
@@ -1515,7 +1686,10 @@ function handleAct(b) {
       return action({ c, scope: 'svc', name, stack, act, label: `Starting ${name}`, path: '/api/scale', body: { cluster: c, service: name, replicas: null } });
     case 'svc-restart':
       return action({ c, scope: 'svc', name, stack, act, label: `Restarting ${name}`, path: '/api/restart', body: { cluster: c, service: name } });
+    case 'svc-menu': return svcPop && svcPop.c === c && svcPop.name === name ? closeSvcPop(false) : openSvcPop(c, name, stack);
+    case 'svc-check': return loadImgInfo(c, name, true);
     case 'svc-upgrade': return upgradeService(c, name, stack);
+    case 'stack-upgrade': return upgradeStack(c, name);
     case 'stack-start':
       return action({ c, scope: 'stack', name, act, label: `Starting stack ${name}`, path: '/api/stack/start', body: { cluster: c, stack: name } });
     case 'stack-stop': return stopStack(c, name);
@@ -1599,6 +1773,7 @@ function init() {
     for (const d of document.querySelectorAll('details.menu[open]')) {
       if (!d.contains(e.target)) { d.open = false; if (openMenu === d.dataset.menu) openMenu = null; }
     }
+    if (svcPop && !e.target.closest('#svcPop') && !e.target.closest('[data-act="svc-menu"]')) closeSvcPop(false);
     const b = e.target.closest('[data-act]');
     if (b) { if (!b.disabled) handleAct(b); return; }
     const head = e.target.closest('.stack-head');
@@ -1664,6 +1839,7 @@ function init() {
   document.addEventListener('keydown', e => {
     const typing = /^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName);
     if (e.key === '/' && !typing && !$('dlg').open) { e.preventDefault(); filter.focus(); filter.select(); }
+    if (e.key === 'Escape' && svcPop && !$('dlg').open) { closeSvcPop(true); return; }
     if (e.key === 'Escape' && openMenu) {
       const d = document.querySelector('details.menu[open]');
       if (d) { d.open = false; d.querySelector('summary').focus(); }
@@ -1677,6 +1853,8 @@ function init() {
   $('deployBtn').addEventListener('click', deployNew);
 
   document.addEventListener('visibilitychange', () => { if (!document.hidden) poll(); });
+  window.addEventListener('resize', placeSvcPop);
+  window.addEventListener('scroll', placeSvcPop, { capture: true, passive: true });
 
   renderAll();
   loadCompose();
