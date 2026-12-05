@@ -38,13 +38,13 @@ def nav():
     """Sidebar data. `badges` maps a label to (count, css class); later tasks fill it in."""
     badges = {}
     try:
-        o = queries.overview(queries.request_now())
-        if o["attention_total"]:
-            badges["Overview"] = (o["attention_total"], "due")
-        if o["tiles"]["watched"]:
-            badges["Certificates"] = (o["tiles"]["watched"], "muted")
-        if o["tiles"]["untrusted"]:
-            badges["Installations"] = (o["tiles"]["untrusted"], "warn")
+        n = queries.badge_counts(queries.request_now())
+        if n["attention"]:
+            badges["Overview"] = (n["attention"], "due")
+        if n["watched"]:
+            badges["Certificates"] = (n["watched"], "muted")
+        if n["untrusted"]:
+            badges["Installations"] = (n["untrusted"], "warn")
     except SQLAlchemyError:
         pass  # a page must still render when the database is unhappy
     nav_items = [(g, [_item(*i, badges) for i in items]) for g, items in NAV]

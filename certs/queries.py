@@ -3,7 +3,7 @@ import re
 from collections import Counter
 from datetime import datetime, timedelta
 
-from flask import g, has_request_context
+from flask import has_request_context, request
 from sqlalchemy import select
 from sqlalchemy.orm import selectinload
 
@@ -68,15 +68,14 @@ def request_now() -> datetime:
     """One 'now' per request, so the sidebar badges and the page agree."""
     if not has_request_context():
         return utcnow()
-    if "certs_now" not in g:
-        g.certs_now = utcnow()
-    return g.certs_now
+    # per request, on the WSGI environ: `g` can outlive a request when an app context is already pushed
+    return request.environ.setdefault("certs.now", utcnow())
 
 
 def load(now: datetime) -> list[tuple[Certificate, CertState]]:
     """Every certificate with its state, by expiry ascending. Cached per request."""
     if has_request_context():
-        cached = g.get("certs_rows")
+        cached = request.environ.get("certs.rows")
         if cached and cached[0] == now:
             return cached[1]
     certs = db.session.scalars(
@@ -85,7 +84,7 @@ def load(now: datetime) -> list[tuple[Certificate, CertState]]:
     states = annotate(list(certs), now)
     rows = [(c, states[c.id]) for c in certs]
     if has_request_context():
-        g.certs_rows = (now, rows)
+        request.environ["certs.rows"] = (now, rows)
     return rows
 
 
@@ -219,6 +218,24 @@ def _bars(counter: Counter, order=None):
     return [{"label": k, "count": n, "pct": round(100 * n / top) if top else 0} for k, n in items]
 
 
+def _attention(watched):
+    return [
+        (c, st) for c, st in watched
+        if c.revoked_at is None and (st.health in ("expired", "7d", "30d", "renewal-late") or st.untrusted)
+    ]
+
+
+def badge_counts(now: datetime) -> dict[str, int]:
+    """Sidebar numbers from the cached rows only (no extra queries): attention, watched, untrusted."""
+    live = [(c, st) for c, st in load(now) if not st.superseded]
+    watched = [(c, st) for c, st in live if st.watched]
+    return {
+        "attention": len(_attention(watched)),
+        "watched": len(watched),
+        "untrusted": sum(1 for _, st in live if st.untrusted),
+    }
+
+
 def overview(now: datetime) -> dict:
     rows = load(now)
     live = [(c, st) for c, st in rows if not st.superseded]
@@ -229,12 +246,12 @@ def overview(now: datetime) -> dict:
     tiles = {
         "watched": len(watched),
         "known": len(rows),
-        "healthy": sum(1 for _, st in watched if st.health == "ok"),
+        "healthy": sum(1 for _, st in watched if st.health == "ok" and not st.untrusted),
         "expiring": sum(1 for _, st in watched if st.health in ("30d", "7d")),
         "expiring_7": sum(1 for _, st in watched if st.health == "7d"),
         "expired": sum(1 for _, st in watched if st.health == "expired"),
-        "revoked": sum(1 for c, _ in rows if c.revoked_at is not None),
-        "untrusted": sum(1 for _, st in rows if st.untrusted),
+        "revoked": sum(1 for c, _ in live if c.revoked_at is not None),
+        "untrusted": sum(1 for _, st in live if st.untrusted),
         "endpoints": ep_total,
         "ignored": ep_ignored,
     }
@@ -256,10 +273,7 @@ def overview(now: datetime) -> dict:
         b["worst"] = "e" if m is not None and m <= 7 else "w" if m is not None and m <= 30 else "o"
         b["pct"] = round(100 * b["count"] / top) if top else 0
 
-    attention_rows = [
-        (c, st) for c, st in watched
-        if c.revoked_at is None and (st.health in ("expired", "7d", "30d", "renewal-late") or st.untrusted)
-    ]
+    attention_rows = _attention(watched)
     severity = {"expired": 0, "renewal-late": 1, "7d": 2, "30d": 3, "ok": 4}
     attention_rows.sort(key=lambda r: (severity.get(r[1].health, 4), r[0].not_after))
     attention_all = len(attention_rows)
@@ -271,7 +285,7 @@ def overview(now: datetime) -> dict:
         if st.health == "renewal-late":
             bits = ["automatic renewal is late, no newer certificate yet"]
         elif st.renews in MANUAL_RENEWS:
-            bits.append(RENEWS_LABELS[st.renews].lower())
+            bits.append(RENEWS_LABELS.get(st.renews, st.renews).lower())
         if where.get(c.id):
             bits.append(", ".join(where[c.id][:3]))
         attention.append({
@@ -289,7 +303,7 @@ def overview(now: datetime) -> dict:
                  for b in _bars(issuers)]
 
     renews = Counter(st.renews for _, st in watched)
-    by_renews = [dict(b, label=RENEWS_LABELS[b["label"]], key=b["label"],
+    by_renews = [dict(b, label=RENEWS_LABELS.get(b["label"], b["label"]), key=b["label"],
                       tone="ok" if b["label"] in AUTO_RENEWS else "warn" if b["label"] in MANUAL_RENEWS else "")
                  for b in _bars(renews, order=list(RENEWS_LABELS))]
 

@@ -8,13 +8,11 @@ from .models import AuditEvent, Certificate
 def record(action: str, certificate: Certificate | None = None, detail: dict | None = None) -> AuditEvent:
     """Add an AuditEvent to the session and flush it; the caller commits (so it lands with the change it describes).
 
-    The IP is `request.remote_addr`, which ProxyFix has already set from X-Forwarded-For. If that is absent
-    the raw header's first entry is used. Outside a request both stay empty."""
+    The IP is `request.remote_addr`, which ProxyFix has already set from X-Forwarded-For. The raw header is never
+    stored (the client controls it). Outside a request both stay empty."""
     ip = ua = None
     if has_request_context():
         ip = request.remote_addr
-        if not ip:
-            ip = (request.headers.get("X-Forwarded-For", "").split(",")[0].strip()) or None
         ua = request.headers.get("User-Agent")
     event = AuditEvent(
         action=action[:40],

@@ -158,14 +158,18 @@ def test_watch_toggle_writes_audit(client, seeded):
     assert c.watched_override is True
 
 
-def test_audit_record_reads_forwarded_ip(app):
+def test_audit_ip_comes_from_proxyfix_not_raw_header(client, seeded):
+    c = seeded["later"]
+    # ProxyFix(x_for=1) trusts only the last hop, so a client-supplied first entry must not win
+    client.post(f"/certificates/{c.id}/watch", headers={"X-Forwarded-For": "6.6.6.6, 10.1.2.3"})
+    assert AuditEvent.query.filter_by(action="watch").one().client_ip == "10.1.2.3"
+
+
+def test_audit_record_outside_request(app):
     from certs import audit
 
-    with app.test_request_context("/", headers={"User-Agent": "ua", "X-Forwarded-For": "10.1.2.3"}):
-        ev = audit.record("x", detail={"a": 1})
-        assert ev.user_agent == "ua" and ev.client_ip == "10.1.2.3"
-    with app.app_context():
-        assert audit.record("y").client_ip is None
+    ev = audit.record("y", detail={"a": 1})
+    assert ev.client_ip is None and ev.user_agent is None
 
 
 def test_sync_now_queues_request(client):
@@ -177,3 +181,92 @@ def test_sync_now_queues_request(client):
 def test_sidebar_badges(client, seeded):
     body = client.get("/").get_data(as_text=True)
     assert 'href="/certificates"' in body
+
+
+def test_tile_numbers_and_agree_with_linked_views(seeded):
+    from certs import queries
+
+    now = utcnow()
+    o = queries.overview(now)
+    t = o["tiles"]
+    assert (t["watched"], t["known"], t["healthy"], t["expiring"], t["expiring_7"], t["expired"], t["revoked"], t["untrusted"]) == (6, 7, 3, 2, 1, 0, 1, 0)
+    counts = queries.view_counts(queries.load(now))
+    for tile, view in (("watched", "watched"), ("expiring", "expiring-30"), ("expiring_7", "expiring-7"),
+                       ("expired", "expired"), ("revoked", "revoked"), ("untrusted", "untrusted")):
+        assert t[tile] == counts[view] == len(queries.filter_certs(view, None, None, None, None, None, False, now)), tile
+    # timeline: the two due certificates fall in the first weeks; the one inside 7 days is red
+    assert sum(b["count"] for b in o["timeline"]) == 2 and len(o["timeline"]) == 13
+    assert [b["worst"] for b in o["timeline"] if b["count"]][0] == "e"
+    assert [a["cert"].common_name for a in o["attention"]] == ["soon.example", "month.example"]
+    assert queries.badge_counts(now) == {"attention": 2, "watched": 6, "untrusted": 0}
+
+
+def test_untrusted_and_superseded_tiles(seeded):
+    from certs import queries
+
+    c = seeded["later"]
+    e = Endpoint(ip="10.0.0.7", port=443)
+    db.session.add(e)
+    db.session.flush()
+    db.session.add(Observation(endpoint_id=e.id, certificate_id=c.id, trusted=False, last_seen=utcnow()))
+    # an untrusted observation of the superseded twin must not count in the tile either
+    e2 = Endpoint(ip="10.0.0.8", port=443)
+    db.session.add(e2)
+    db.session.flush()
+    db.session.add(Observation(endpoint_id=e2.id, certificate_id=seeded["old"].id, trusted=False, last_seen=utcnow()))
+    db.session.commit()
+    now = utcnow()
+    t = queries.overview(now)["tiles"]
+    assert t["untrusted"] == 1 == queries.view_counts(queries.load(now))["untrusted"]
+    assert t["healthy"] == 2  # later.example no longer reads healthy
+    assert t["untrusted"] == len(queries.filter_certs("untrusted", None, None, None, None, None, False, now))
+
+
+def test_attention_is_capped_at_eight(app):
+    from certs import queries
+
+    ca = pki.make_ca("Cap CA")
+    for i in range(12):
+        c = _add(ca, f"due{i}.example", [f"due{i}.example"], 90)
+        c.not_before = utcnow() - timedelta(days=85)
+        c.not_after = utcnow() + timedelta(days=3 + i / 10)
+    db.session.commit()
+    o = queries.overview(utcnow())
+    assert len(o["attention"]) == 8 and o["attention_total"] == 12
+    assert queries.badge_counts(utcnow())["attention"] == 12
+
+
+def _count_statements(client, url):
+    from sqlalchemy import event
+
+    n = []
+    fn = lambda *a, **k: n.append(1)  # noqa: E731
+    event.listen(db.engine, "before_cursor_execute", fn)
+    try:
+        assert client.get(url).status_code == 200
+    finally:
+        event.remove(db.engine, "before_cursor_execute", fn)
+    return len(n)
+
+
+def _bulk(ca, start, count):
+    for i in range(start, start + count):
+        c = _add(ca, f"bulk{i}.example", [f"bulk{i}.example"], 90, source="scan" if i % 2 else "import")
+        c.not_before = utcnow() - timedelta(days=85)
+        c.not_after = utcnow() + timedelta(days=5 + i % 20)
+        e = Endpoint(ip=f"10.9.0.{i}", port=443)
+        db.session.add(e)
+        db.session.flush()
+        db.session.add(Observation(endpoint_id=e.id, certificate_id=c.id, trusted=bool(i % 3), last_seen=utcnow()))
+    db.session.commit()
+
+
+def test_pages_use_bulk_queries_not_one_per_row(client):
+    ca = pki.make_ca("Bulk CA")
+    _bulk(ca, 0, 20)
+    urls = ("/", "/certificates?view=all", "/certificates?view=all&format=csv")
+    small = {u: _count_statements(client, u) for u in urls}
+    _bulk(ca, 20, 20)  # still within one page (50 rows)
+    big = {u: _count_statements(client, u) for u in urls}
+    assert big == small, (small, big)
+    assert max(big.values()) < 40
