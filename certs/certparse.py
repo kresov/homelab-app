@@ -185,21 +185,21 @@ def parse_csr(data: bytes) -> CsrInfo:
             csr = x509.load_pem_x509_csr(data)
         else:
             csr = x509.load_der_x509_csr(data)
+        try:
+            sans = _sans(csr.extensions.get_extension_for_class(x509.SubjectAlternativeName).value)
+        except x509.ExtensionNotFound:
+            sans = ()
+        return CsrInfo(
+            common_name=_cn(csr.subject),
+            sans=sans,
+            key_type=_key_type(csr.public_key()),
+            signature_valid=_csr_signature_valid(csr),
+            pem=csr.public_bytes(serialization.Encoding.PEM).decode("ascii"),
+        )
+    except CertParseError:
+        raise
     except Exception as exc:
         raise CertParseError("Could not read the file as a certificate signing request.") from exc
-    try:
-        sans = _sans(csr.extensions.get_extension_for_class(x509.SubjectAlternativeName).value)
-    except x509.ExtensionNotFound:
-        sans = ()
-    except ValueError as exc:
-        raise CertParseError("The CSR has malformed extensions.") from exc
-    return CsrInfo(
-        common_name=_cn(csr.subject),
-        sans=sans,
-        key_type=_key_type(csr.public_key()),
-        signature_valid=_csr_signature_valid(csr),
-        pem=csr.public_bytes(serialization.Encoding.PEM).decode("ascii"),
-    )
 
 
 def weak(info: CertInfo) -> bool:

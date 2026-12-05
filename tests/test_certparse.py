@@ -68,14 +68,6 @@ def test_csr_info_and_bad_signature():
     assert info.common_name == "svc.example"
     assert info.sans == ("dns:svc.example", "ip:10.0.0.5")
     assert info.key_type == "RSA 2048"
-    bad = bytearray(data)
-    # flip a byte inside the base64 signature region (near the end)
-    idx = len(bad) - 60
-    bad[idx] = ord("A") if bad[idx] != ord("A") else ord("B")
-    try:
-        assert parse_csr(bytes(bad)).signature_valid is False
-    except CertParseError:
-        pass
     with pytest.raises(CertParseError):
         parse_csr(b"hello")
 
@@ -85,3 +77,24 @@ def test_weak_rsa1024(ca):
     assert weak(info_from_x509(c)) is True
     _, ok = pki.make_leaf(ca, "y", ["y.example"])
     assert weak(info_from_x509(ok)) is False
+
+
+def test_csr_tampered_signature_is_invalid():
+    from cryptography import x509
+
+    der = x509.load_pem_x509_csr(pki.make_csr("svc.example", ["svc.example"])).public_bytes(
+        serialization.Encoding.DER
+    )
+    bad = der[:-1] + bytes([der[-1] ^ 0xFF])  # signature is the last element of the DER
+    assert parse_csr(bad).signature_valid is False
+
+
+def test_csr_post_load_failure_is_certparseerror(monkeypatch):
+    import certs.certparse as cp
+
+    def boom(_pub):
+        raise ValueError("unsupported key")
+
+    monkeypatch.setattr(cp, "_key_type", boom)
+    with pytest.raises(CertParseError):
+        parse_csr(pki.make_csr("svc.example", ["svc.example"]))
