@@ -49,7 +49,7 @@ def test_migration_upgrade_on_empty_db_then_models_work(pg_app):
     _, leaf = pki.make_leaf(ca, "pg.example", ["pg.example"])
     c = upsert_certificate(info_from_x509(leaf), "import")
     db.session.commit()
-    assert Certificate.query.filter_by(id=c.id).one().sans == ["pg.example"]
+    assert Certificate.query.filter_by(id=c.id).one().sans == ["dns:pg.example"]
 
 
 def test_advisory_lock_excludes_second_connection(pg_app):
