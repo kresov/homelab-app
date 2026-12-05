@@ -54,6 +54,8 @@ def connect():
         password=cfg["STEPCA_DB_PASSWORD"],
         sslmode="require",
         connect_timeout=5,
+        # the step-ca cluster on `ca` is SQL_ASCII (C locale); without this psycopg returns text as bytes
+        client_encoding="utf8",
     )
 
 

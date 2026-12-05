@@ -172,3 +172,15 @@ def test_issued_by_app_set_from_own_provisioner_never_cleared(app):
     assert flags == {"mine": True, "other": False}
     apply_rows(rows("acme"))  # a later row with another provisioner never clears it
     assert Certificate.query.filter_by(common_name="mine").one().issued_by_app is True
+
+
+def test_connect_requests_utf8_client_encoding(app, monkeypatch):
+    # step-ca's cluster is SQL_ASCII: psycopg returns str only with an explicit client encoding
+    import psycopg
+    seen = {}
+    monkeypatch.setattr(psycopg, "connect", lambda **kw: seen.update(kw) or "conn")
+    app.config.update(STEPCA_DB_HOST="10.0.100.21", STEPCA_DB_PASSWORD="x")
+    with app.app_context():
+        assert stepca_db.connect() == "conn"
+    assert seen["client_encoding"] == "utf8"
+    assert seen["sslmode"] == "require"
