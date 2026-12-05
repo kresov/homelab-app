@@ -36,6 +36,17 @@ class StepCANotConfigured(StepCAError):
     pass
 
 
+def _json(resp):
+    """The response body as a dict, or StepCAError (a proxy error page, an empty body...)."""
+    try:
+        data = resp.json()
+    except ValueError:
+        data = None
+    if not isinstance(data, dict):
+        raise StepCAError("step-ca returned an unexpected response")
+    return data
+
+
 def _msg(resp):
     try:
         text = resp.json().get("message") or resp.text
@@ -74,7 +85,9 @@ class StepCA:
         if not resp.ok:
             raise StepCAError("step-ca /provisioners failed: %s" % _msg(resp))
         enc = None
-        for p in resp.json().get("provisioners", []):
+        for p in _json(resp).get("provisioners") or []:
+            if not isinstance(p, dict):
+                continue
             if p.get("type") == "JWK" and p.get("name") == self.provisioner:
                 enc = p.get("encryptedKey")
                 break
@@ -148,7 +161,7 @@ class StepCA:
             "ott": ott,
             "notAfter": not_after.strftime("%Y-%m-%dT%H:%M:%SZ"),
         })
-        data = resp.json()
+        data = _json(resp)
         crt = data.get("crt")
         if not crt:
             raise StepCAError("step-ca returned no certificate")

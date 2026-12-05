@@ -211,3 +211,20 @@ def test_make_csr_adds_cn_as_san():
     csr2 = x509.load_pem_x509_csr(issuer.make_csr(key, "cn.example", ["dns:cn.example", "other.example"]).encode())
     names = csr2.extensions.get_extension_for_class(x509.SubjectAlternativeName).value.get_values_for_type(x509.DNSName)
     assert names.count("cn.example") == 1 and "other.example" in names
+
+
+class BadJsonResp(FakeResp):
+    def json(self):
+        raise ValueError("not json")
+
+
+def test_sign_non_json_response_is_stepcaerror(stub):
+    stub["replies"][URL + "/1.0/sign"] = BadJsonResp(200)
+    with pytest.raises(StepCAError, match="unexpected response"):
+        make_ca().sign(pki.make_csr("a.example", ["a.example"]).decode(), datetime(2027, 1, 1), ["serverAuth"])
+
+
+def test_provisioners_non_json_is_stepcaerror(monkeypatch):
+    monkeypatch.setattr(requests.Session, "get", lambda self, url, **kw: BadJsonResp(200))
+    with pytest.raises(StepCAError, match="unexpected response"):
+        make_ca().provisioner_key()

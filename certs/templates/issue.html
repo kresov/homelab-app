@@ -39,8 +39,8 @@
       </fieldset>
       <fieldset><legend>Lifetime</legend>
         <div class="segmented">{% for k, label in lifetimes %}<label><input type="radio" name="lifetime" value="{{ k }}" {{ 'checked' if (v.lifetime or '90d') == k }}><span>{{ label }}</span></label>{% endfor %}</div>
-        <input type="date" name="until_date" value="{{ v.until_date or '' }}" max="{{ cap.split('.')[::-1]|join('-') }}" min="{{ today }}" aria-label="Valid until">
-        <p class="hint" id="valid-hint">The longest possible is {{ cap }}, when the issuing CA expires.</p>
+        <input type="date" name="until_date" value="{{ v.until_date or '' }}" {% if cap_iso %}max="{{ cap_iso }}"{% endif %} min="{{ today }}" aria-label="Valid until">
+        {% if cap %}<p class="hint" id="valid-hint">The longest possible is {{ cap }}, when the issuing CA expires.</p>{% endif %}
       </fieldset>
       {% if mode == 'generate' %}
       <fieldset><legend>Download as</legend>

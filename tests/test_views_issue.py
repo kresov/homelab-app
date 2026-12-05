@@ -42,7 +42,8 @@ class FakeCA:
         for ext in csr.extensions:
             b = b.add_extension(ext.value, ext.critical)
         cert = b.sign(ca_key, hashes.SHA256())
-        return pki.pem(cert).decode(), (pki.pem(cert) + pki.pem(ca_cert)).decode()
+        chain = pki.pem(cert) + pki.pem(ca_cert) + getattr(self, "extra_chain", "").encode()
+        return pki.pem(cert).decode(), chain.decode()
 
     def revoke(self, serial_dec, reason_code, reason):
         if self.fail:
@@ -198,7 +199,8 @@ def test_stepca_error_shown(client, fake_ca):
 
 def test_not_configured_disables_issue(client):
     body = client.get("/issue").get_data(as_text=True)
-    assert "step-ca issuing isn" in body and "disabled" in body
+    assert "step-ca issuing isn" in body
+    assert re.search(r'<button class="btn primary" type="submit" disabled>', body)
     r = client.post("/issue", data={"mode": "generate", "nonce": "x", "common_name": "a.example", "usage_server": "on", "lifetime": "30d", "key_type": "ec"})
     assert r.status_code == 200 and "isn" in r.get_data(as_text=True)
 
@@ -245,3 +247,57 @@ def test_issue_nav_and_recent(client, fake_ca):
     _gen(client)
     body = client.get("/issue").get_data(as_text=True)
     assert "Recently issued here" in body and "vpn.home.vinscak.net" in body
+
+
+def _short_intermediate_ca(fake, days=400):
+    """Make the fake's chain carry a (non-root) intermediate that expires in `days` days."""
+    from datetime import timedelta
+    from cryptography.hazmat.primitives.asymmetric import ec
+    root_key, root = fake.ca
+    ik = ec.generate_private_key(ec.SECP256R1())
+    now = datetime.now(timezone.utc)
+    name = x509.Name([x509.NameAttribute(x509.NameOID.COMMON_NAME, "Fake Intermediate")])
+    inter = (x509.CertificateBuilder().subject_name(name).issuer_name(root.subject).public_key(ik.public_key())
+             .serial_number(x509.random_serial_number()).not_valid_before(now - timedelta(days=1))
+             .not_valid_after(now + timedelta(days=days))
+             .add_extension(x509.BasicConstraints(ca=True, path_length=0), critical=True).sign(root_key, hashes.SHA256()))
+    fake.ca = (ik, inter)
+    fake.extra_chain = pki.pem(root).decode()
+    return (now + timedelta(days=days)).date()
+
+
+def test_cap_learned_from_intermediate_in_chain(client, fake_ca, caplog):
+    end = _short_intermediate_ca(fake_ca)
+    assert _gen(client).status_code == 200  # first issue teaches the cap
+    body = client.get("/issue").get_data(as_text=True)
+    assert end.strftime("%d.%m.%Y") in body
+    late = _gen(client, lifetime="until", until_date="2031-01-01").get_data(as_text=True)
+    assert end.strftime("%d.%m.%Y") in late and len(fake_ca.sign_calls) == 1
+    assert "before ISSUING_CA_NOT_AFTER" in caplog.text
+
+
+def test_unparseable_cap_config_does_not_500(client, fake_ca, app, caplog):
+    app.config["ISSUING_CA_NOT_AFTER"] = "not-a-date"
+    assert client.get("/issue").status_code == 200
+    assert _gen(client).status_code == 200
+    assert "ISSUING_CA_NOT_AFTER" in caplog.text
+
+
+def test_non_json_stepca_response_friendly(client, monkeypatch):
+    ca = issuer.StepCA("https://ca.test", "certs-app", "pw")
+
+    def boom(*a, **k):
+        raise ValueError("not json")  # what a raw requests.JSONDecodeError subclasses
+
+    monkeypatch.setattr(ca, "sign", boom)
+    monkeypatch.setattr(issuer.StepCA, "from_config", classmethod(lambda cls, app: ca))
+    r = _gen(client)
+    assert r.status_code == 200 and "banner error" in r.get_data(as_text=True)
+
+
+def test_repeat_after_failed_sign_wording(client, fake_ca):
+    fake_ca.fail = "nope"
+    n = _nonce(client)
+    _gen(client, nonce=n)
+    body = _gen(client, nonce=n).get_data(as_text=True)
+    assert "If a certificate was issued it&#39;s in Activity" in body

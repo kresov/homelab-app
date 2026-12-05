@@ -1,6 +1,7 @@
 """Issue (CSR or generated key) and revoke. Generated keys and p12 passwords exist only in the POST response."""
 import base64
 import io
+import logging
 import re
 import zipfile
 from datetime import date, datetime, timedelta, timezone
@@ -15,6 +16,7 @@ from ..inventory import upsert_certificate
 from ..models import Certificate, FormNonce, utcnow
 
 bp = Blueprint("issue", __name__)
+log = logging.getLogger(__name__)
 
 LIFETIMES = {"24h": timedelta(hours=24), "30d": timedelta(days=30), "90d": timedelta(days=90), "1y": timedelta(days=365)}
 LIFETIME_LABELS = [("24h", "24 h"), ("30d", "30 days"), ("90d", "90 days"), ("1y", "1 year"), ("until", "Until…")]
@@ -31,9 +33,36 @@ def _clean(name, limit=255):
     return (request.form.get(name) or "").replace("\x00", "").strip()[:limit]
 
 
-def _cap() -> date:
+def _config_cap() -> date | None:
+    """ISSUING_CA_NOT_AFTER, or None (with a warning) when it can't be read."""
     raw = current_app.config.get("ISSUING_CA_NOT_AFTER") or "2031-10-28"
-    return raw if isinstance(raw, date) else date.fromisoformat(str(raw))
+    try:
+        return raw if isinstance(raw, date) else date.fromisoformat(str(raw))
+    except ValueError:
+        log.warning("ISSUING_CA_NOT_AFTER %r is not a YYYY-MM-DD date; ignoring the configured cap", str(raw)[:30])
+        return None
+
+
+def _cap() -> date | None:
+    """Latest allowed expiry: the earlier of the config value and the issuing intermediate's not_after
+    (learned from the chain step-ca returned). None = no cap known."""
+    caps = [c for c in (_config_cap(), current_app.extensions.get("certs_intermediate_not_after")) if c]
+    return min(caps) if caps else None
+
+
+def _learn_intermediate(chain_pem: str) -> None:
+    """Remember the earliest expiry among the non-root CA certificates in a step-ca chain."""
+    try:
+        cas = [i for i in parse_certs(chain_pem.encode()) if i.is_ca and i.issuer_dn != i.subject_dn]
+    except CertParseError:
+        return
+    if not cas:
+        return
+    end = min(i.not_after for i in cas).date()
+    current_app.extensions["certs_intermediate_not_after"] = end
+    cfg = _config_cap()
+    if cfg and end < cfg:
+        log.warning("the issuing CA expires on %s, before ISSUING_CA_NOT_AFTER (%s); capping lifetimes at the earlier date", end, cfg)
 
 
 def _fmt(d: date) -> str:
@@ -77,9 +106,11 @@ def _recent():
 def _render_form(mode, values=None, error=None, notice=None, ca_error=None, status=200):
     if ca_error is None:
         _, ca_error = _stepca()
+    cap = _cap()
     resp = make_response(render_template(
         "issue.html", mode=mode, v=values or {}, error=error, notice=notice, ca_error=ca_error, nonce=_new_nonce(),
-        lifetimes=LIFETIME_LABELS, recent=_recent(), cap=_fmt(_cap()), today=date.today().isoformat(),
+        lifetimes=LIFETIME_LABELS, recent=_recent(), cap=_fmt(cap) if cap else None,
+        cap_iso=cap.isoformat() if cap else "", today=date.today().isoformat(),
     ), status)
     resp.headers["Cache-Control"] = "no-store"
     return resp
@@ -106,22 +137,23 @@ def _parse_names():
 def _parse_lifetime():
     choice = _clean("lifetime", 10) or "90d"
     cap = _cap()
-    cap_dt = datetime(cap.year, cap.month, cap.day, 23, 59, 59, tzinfo=timezone.utc)
+    cap_dt = datetime(cap.year, cap.month, cap.day, 23, 59, 59, tzinfo=timezone.utc) if cap else None
     now = datetime.now(timezone.utc).replace(microsecond=0)
     if choice == "until":
         try:
             d = date.fromisoformat(_clean("until_date", 10))
         except ValueError:
             raise FormError("Choose the date the certificate should be valid until.") from None
-        if d > cap:
+        if cap and d > cap:
             raise FormError("The issuing CA expires on %s, so a certificate can't be valid beyond that date." % _fmt(cap))
         end = datetime(d.year, d.month, d.day, 23, 59, 59, tzinfo=timezone.utc)
         if end <= now:
             raise FormError("The valid-until date must be in the future.")
-        return choice, min(end, cap_dt)
+        return choice, min(end, cap_dt) if cap_dt else end
     if choice not in LIFETIMES:
         raise FormError("Choose a lifetime.")
-    return choice, min(now + LIFETIMES[choice], cap_dt)
+    end = now + LIFETIMES[choice]
+    return choice, min(end, cap_dt) if cap_dt else end
 
 
 def _fail(mode, msg, status=200):
@@ -183,16 +215,17 @@ def submit():
     why = _consume_nonce(request.form.get("nonce", "")[:64])
     if why == "used":
         return _render_form(mode, notice=(
-            "This request was already submitted. The key from it isn't shown again: issue a new certificate or revoke the earlier one."))
+            "This form was already submitted. If a certificate was issued it's in Activity; the key isn't shown again. Start a new request below."))
     if why == "unknown":
         return _fail(mode, "This form has expired. Check the details and submit again.")
 
     try:
         crt, chain = ca.sign(csr_pem, not_after.astimezone(timezone.utc), usages)
         cert_info = parse_certs(crt.encode())[0]
-    except (issuer.StepCAError, CertParseError, IndexError) as e:
+    except (issuer.StepCAError, CertParseError, IndexError, ValueError, KeyError, TypeError) as e:
         return _fail(mode, "step-ca could not issue the certificate: %s" % (str(e) or "unexpected response"))
 
+    _learn_intermediate(chain)
     cert = upsert_certificate(cert_info, "stepca", provisioner=current_app.config.get("STEPCA_PROVISIONER") or "certs-app",
                               issued_by_app=True)
     audit.record("issue", cert, {"mode": mode, "key_type": key_type, "usage": usages, "lifetime": lifetime,
