@@ -85,6 +85,7 @@ def create_app(config=None):
         STEPCA_DB_PASSWORD=_secret("STEPCA_DB_PASSWORD"),
         STEPCA_PROVISIONER=env("STEPCA_PROVISIONER", "certs-app"),
         STEPCA_ACME_PROVISIONER=env("STEPCA_ACME_PROVISIONER", "acme"),
+        ISSUING_CA_NOT_AFTER=env("ISSUING_CA_NOT_AFTER", "2031-10-28"),
         TRAEFIK_IPS=env("TRAEFIK_IPS", "10.0.100.40,10.0.200.40"),
         STEPCA_PROVISIONER_PASSWORD=_secret("STEPCA_PROVISIONER_PASSWORD"),
         # mail through the homelab Postfix relay; empty host = log instead of send
@@ -113,11 +114,12 @@ def create_app(config=None):
     csrf.init_app(app)
 
     from . import models  # noqa: F401  (register tables with SQLAlchemy)
-    from .views import inventory, main, manage
+    from .views import inventory, issue, main, manage
 
     app.register_blueprint(main.bp)
     app.register_blueprint(inventory.bp)
     app.register_blueprint(manage.bp)
+    app.register_blueprint(issue.bp)
     app.register_error_handler(413, _too_large)
     app.add_template_filter(_days, "days")
     app.add_template_filter(_local, "local")

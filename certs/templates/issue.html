@@ -1,0 +1,89 @@
+{% extends "base.html" %}
+{% block title %}Issue{% endblock %}
+{% block content %}
+<div class="page-head"><h1>Issue a certificate</h1><p class="lede">Signed by HomeLab Issuing CA through step-ca, provisioner <code>certs-app</code>.</p></div>
+<div class="tabs pills" style="margin-bottom:16px">
+  <a href="{{ url_for('issue.form', mode='generate') }}" class="{{ 'on' if mode == 'generate' }}">Generate key for me</a>
+  <a href="{{ url_for('issue.form', mode='csr') }}" class="{{ 'on' if mode == 'csr' }}">I have a CSR</a>
+</div>
+{% if ca_error %}<div class="banner error">{{ ca_error }} Issuing is disabled until step-ca is set up.</div>{% endif %}
+{% if error %}<div class="banner error">{{ error }}</div>{% endif %}
+{% if notice %}<div class="banner error">{{ notice }} <a href="{{ url_for('manage.activity') }}">Activity</a></div>{% endif %}
+<div class="banner warn">Anyone on the internal network can use this page: there's no login yet. Every issue is logged in Activity and listed in the next daily digest.</div>
+
+<div class="editor">
+  <section class="card">
+    <form class="form" method="post" action="{{ url_for('issue.submit') }}"{% if mode == 'csr' %} enctype="multipart/form-data"{% endif %} id="issue-form">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="mode" value="{{ mode }}">
+      <input type="hidden" name="nonce" value="{{ nonce }}">
+      {% if mode == 'generate' %}
+      <fieldset><legend>Names</legend>
+        <label>Common name <input name="common_name" value="{{ v.common_name or '' }}" required maxlength="253"></label>
+        <label>More names (SANs), one per line <textarea class="mono" name="sans" rows="3" placeholder="dns: vpn-laptop&#10;ip: 10.0.20.57">{{ v.sans or '' }}</textarea></label>
+        <p class="hint">The common name is added as a DNS name too. Prefixes: dns:, ip:, email:, uri:.</p>
+      </fieldset>
+      <fieldset><legend>Key</legend>
+        <div class="segmented"><label><input type="radio" name="key_type" value="ec" {{ 'checked' if v.key_type != 'rsa' }}><span>EC P-256</span></label><label><input type="radio" name="key_type" value="rsa" {{ 'checked' if v.key_type == 'rsa' }}><span>RSA 2048</span></label></div>
+      </fieldset>
+      {% else %}
+      <fieldset><legend>Certificate request</legend>
+        <label class="drop">Drop a .csr / .pem file here, or click to choose<input type="file" name="csr_file"></label>
+        <label style="margin-top:10px">…or paste it <textarea class="mono" name="csr_text" rows="6" placeholder="-----BEGIN CERTIFICATE REQUEST-----">{{ v.csr_text or '' }}</textarea></label>
+        <p class="hint">The key stays on your device: only the request is sent.</p>
+      </fieldset>
+      {% endif %}
+      <fieldset><legend>Use</legend>
+        <label class="check"><input type="checkbox" name="usage_server" {{ 'checked' if v.usage_server or not v }}> Server (TLS server authentication)</label>
+        <label class="check"><input type="checkbox" name="usage_client" {{ 'checked' if v.usage_client }}> Client (TLS client authentication, e.g. VPN)</label>
+      </fieldset>
+      <fieldset><legend>Lifetime</legend>
+        <div class="segmented">{% for k, label in lifetimes %}<label><input type="radio" name="lifetime" value="{{ k }}" {{ 'checked' if (v.lifetime or '90d') == k }}><span>{{ label }}</span></label>{% endfor %}</div>
+        <input type="date" name="until_date" value="{{ v.until_date or '' }}" max="{{ cap.split('.')[::-1]|join('-') }}" min="{{ today }}" aria-label="Valid until">
+        <p class="hint" id="valid-hint">The longest possible is {{ cap }}, when the issuing CA expires.</p>
+      </fieldset>
+      {% if mode == 'generate' %}
+      <fieldset><legend>Download as</legend>
+        <div class="segmented"><label><input type="radio" name="download" value="pem" {{ 'checked' if v.download == 'pem' }}><span>PEM files</span></label><label><input type="radio" name="download" value="p12" {{ 'checked' if v.download != 'pem' }}><span>PKCS#12 (.p12)</span></label></div>
+        <label class="check"><input type="checkbox" name="legacy_p12" {{ 'checked' if v.legacy_p12 or not v }}> Legacy .p12 encryption (SHA1-3DES), for the Check Point VPN client</label>
+      </fieldset>
+      {% endif %}
+      <div style="display:flex;gap:8px"><button class="btn primary" type="submit" {{ 'disabled' if ca_error }}>Issue certificate</button><a class="btn ghost" href="{{ url_for('main.overview') }}">Cancel</a></div>
+    </form>
+  </section>
+
+  <section class="card">
+    <div class="card-head"><h2>What you'll get</h2></div>
+    <dl class="kv" id="summary">
+      <dt>Subject</dt><dd id="s-subject">{{ 'from the request' if mode == 'csr' else 'CN=' ~ (v.common_name or '…') }}</dd>
+      <dt>Issuer</dt><dd>HomeLab Issuing CA</dd>
+      <dt>Key</dt><dd>{{ 'yours, never sent' if mode == 'csr' else 'made in memory, never stored' }}</dd>
+      <dt>Use</dt><dd id="s-use"></dd>
+      <dt>Valid</dt><dd id="s-valid"></dd>
+    </dl>
+    <h3 style="margin-top:20px">Recently issued here</h3>
+    {% for c in recent %}
+    <a class="mini-row" href="{{ url_for('inventory.certificate', cid=c.id) }}"><span><span class="strong">{{ c.common_name or c.sha256[:12] }}</span><small class="sub">{{ c.first_seen|local('%d.%m.%Y') }} · until {{ c.not_after|local('%d.%m.%Y') }}</small></span><span class="num">{% if c.revoked_at %}<span class="chip">revoked</span>{% else %}<span class="chip books">valid</span>{% endif %}</span></a>
+    {% else %}<p class="muted small">Nothing issued here yet.</p>{% endfor %}
+  </section>
+</div>
+<script>
+(function () {
+  var f = document.getElementById("issue-form");
+  var days = {"24h": 1, "30d": 30, "90d": 90, "1y": 365};
+  function fmt(d) { return d.getDate() + "." + (d.getMonth() + 1) + "." + d.getFullYear(); }
+  function update() {
+    var cn = f.elements.common_name, use = [];
+    if (cn) document.getElementById("s-subject").textContent = "CN=" + (cn.value || "…");
+    if (f.elements.usage_server.checked) use.push("server auth");
+    if (f.elements.usage_client.checked) use.push("client auth");
+    document.getElementById("s-use").textContent = use.join(", ") || "choose at least one";
+    var l = f.elements.lifetime.value, end = null;
+    if (l === "until") { if (f.elements.until_date.value) end = new Date(f.elements.until_date.value); }
+    else { end = new Date(Date.now() + days[l] * 864e5); }
+    document.getElementById("s-valid").textContent = end ? "until " + fmt(end) : "choose a date";
+  }
+  f.addEventListener("input", update); update();
+})();
+</script>
+{% endblock %}

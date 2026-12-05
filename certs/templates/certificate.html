@@ -13,9 +13,17 @@
   <div style="display:flex;gap:8px">
     <form method="post" action="{{ url_for('inventory.toggle_watch', cid=c.id) }}" class="inline-form"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn" type="submit">{{ 'Stop watching' if st.watched else 'Watch' }}</button></form>
     <a class="btn" href="{{ url_for('inventory.download', cid=c.id, what='cert') }}">Download</a>
+    {% if c.issued_by_app and not c.revoked_at %}
+    <form method="post" action="{{ url_for('issue.revoke', cid=c.id) }}" class="inline-form" style="display:flex;gap:6px" onsubmit="return confirm('Revoke this certificate? This cannot be undone.')">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <select name="reason_code" aria-label="Revocation reason"><option value="0">unspecified</option><option value="1">key compromise</option><option value="3">affiliation changed</option><option value="4">superseded</option><option value="5">cessation of operation</option></select>
+      <button class="btn" type="submit">Revoke</button>
+    </form>
+    {% endif %}
   </div>
 </div>
 
+{% if c.issued_by_app and not c.revoked_at %}<p class="hint">Revoking blocks renewal in step-ca. It publishes no CRL or OCSP here, so a revoked certificate keeps working until it expires.</p>{% endif %}
 <div class="tabs">
   {% for slug, name in tabs %}<a href="{{ url_for('inventory.certificate', cid=c.id, tab=slug) }}" class="{{ 'on' if slug == tab }}">{{ name }}</a>{% endfor %}
 </div>

@@ -463,3 +463,8 @@ i.o { background: var(--ok); }
 .cols-menu label { display: flex; flex-direction: row; gap: 6px; align-items: center; margin: 0; font-size: 13px; }
 [hidden] { display: none !important; }
 @media (max-width: 900px) { .kpis.five { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+/* issue result (mockup-only) */
+.pw { font-family: Consolas, monospace; font-size: 18px; letter-spacing: .05em; padding: 8px 14px; background: var(--field); border: 1px dashed var(--accent); border-radius: var(--radius-sm); display: inline-block; }
+.hint { color: var(--muted); font-size: 12.5px; margin: 6px 0 0; }
+.hint.ok { color: var(--ok); }

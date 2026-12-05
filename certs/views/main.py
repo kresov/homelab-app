@@ -14,7 +14,7 @@ NAV = [
         ("Discovery", "manage.discovery", "radar"),
     ]),
     ("Lifecycle", [
-        ("Issue", None, "plus"),
+        ("Issue", "issue.form", "plus"),
         ("Import", "manage.import_cert", "import"),
         ("Activity", "manage.activity", "clock"),
     ]),
