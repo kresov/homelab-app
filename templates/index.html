@@ -21,7 +21,7 @@
     window.stackctlTheme = {
       palettes: ['slate', 'classic', 'sage', 'graphite', 'rss'],
       mode(c) { choice = c; resolve(); },
-      palette(p) { root.dataset.palette = this.palettes.includes(p) ? p : 'classic'; },
+      palette(p) { root.dataset.palette = this.palettes.includes(p) ? p : 'rss'; },
     };
     window.stackctlTheme.palette(get('stackctl.palette'));
     // Cluster view for the RSS design (all | internal | dmz); the others ignore it.
@@ -32,8 +32,8 @@
   })();
 </script>
 <style>
-  /* Palettes. The head script sets data-palette (classic|slate|sage|graphite;
-     classic is the default) and data-mode (light|dark, already resolved from
+  /* Palettes. The head script sets data-palette (rss|classic|slate|sage|graphite;
+     rss is the default when nothing was picked) and data-mode (light|dark, already resolved from
      "system") on <html>; each palette has one light and one dark block. Bare
      :root is the no-JS fallback (classic light).
      Every block must define the same tokens. */
