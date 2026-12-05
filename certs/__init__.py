@@ -61,6 +61,15 @@ def _too_large(_exc):
     ), 413
 
 
+def _csrf_failed(_exc):
+    from flask import render_template
+
+    return render_template(
+        "error.html", title="Form expired",
+        message="The security token on that form is missing or no longer valid, so nothing was changed. Go back, reload the page and submit again.",
+    ), 400
+
+
 def create_app(config=None):
     app = Flask(__name__)
     production = os.environ.get("CERTS_ENV") == "production"
@@ -75,6 +84,7 @@ def create_app(config=None):
         SESSION_COOKIE_SAMESITE="Lax",
         PREFERRED_URL_SCHEME="https" if production else "http",
         MAX_CONTENT_LENGTH=1_048_576,
+        WTF_CSRF_TIME_LIMIT=None,  # the token lasts as long as the session, so a long-open Issue form still posts
         SITE_URL=env("SITE_URL", "https://certs.home.vinscak.net"),
         # step-ca: API verified against the bundled root, read-only DB role, provisioner for issuing
         STEPCA_URL=env("STEPCA_URL", "https://ca.home.vinscak.net:9000"),
@@ -124,6 +134,9 @@ def create_app(config=None):
 
     cli.register(app)
     app.register_error_handler(413, _too_large)
+    from flask_wtf.csrf import CSRFError
+
+    app.register_error_handler(CSRFError, _csrf_failed)
     app.add_template_filter(_days, "days")
     app.add_template_filter(_local, "local")
     return app

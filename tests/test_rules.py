@@ -183,3 +183,15 @@ def test_annotate_query_count_is_bulk(app):
     n.clear()
     annotate(certs, NOW)
     assert len(n) <= 5
+
+
+def test_short_lived_newer_cert_does_not_supersede_long_one(app):
+    long_ = mk(NOW - timedelta(days=100), NOW + timedelta(days=265), issued_by_app=True)
+    mk(NOW - timedelta(hours=1), NOW + timedelta(hours=23), issued_by_app=True)  # a 24h test cert
+    assert not st(long_).superseded
+
+
+def test_revoked_newer_cert_does_not_supersede(app):
+    old = mk(*span(90, 10), issued_by_app=True)
+    mk(NOW - timedelta(days=1), NOW + timedelta(days=89), issued_by_app=True, revoked_at=NOW)
+    assert not st(old).superseded

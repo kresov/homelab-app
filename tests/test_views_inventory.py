@@ -40,6 +40,7 @@ def seeded(app):
     # superseded: same issuer and SANs, older not_before
     old = _add(ca, "later.example", ["later.example"], 365 * 3)
     old.not_before = utcnow() - timedelta(days=400)
+    old.not_after = utcnow() + timedelta(days=365 * 2)  # a successor must also end later
     out["old"] = old
     db.session.commit()
     return out
@@ -270,3 +271,38 @@ def test_pages_use_bulk_queries_not_one_per_row(client):
     big = {u: _count_statements(client, u) for u in urls}
     assert big == small, (small, big)
     assert max(big.values()) < 40
+
+
+def test_overview_digest_pulse_from_digest_runs(app):
+    from datetime import date, datetime, timedelta
+    from certs import queries
+    from certs.models import DigestRun, JobRun
+    now = datetime(2026, 12, 5, 10, 0)
+
+    def digest():
+        return queries.overview(now)["jobs"]["digest"]
+
+    assert digest() is None
+    db.session.add(DigestRun(date=date(2026, 12, 4), sent=True, items=3))
+    db.session.commit()
+    d = digest()
+    assert d["ok"] is True and "3 items" in d["text"] and "04.12." in d["text"]
+    # a failed mail on a later day flips it; a later good run clears it
+    db.session.add(DigestRun(date=date(2026, 12, 5), sent=False, items=2))
+    db.session.add(JobRun(kind="digest", started=datetime(2026, 12, 5, 8, 0), ok=False, message="digest mail failed: x"))
+    db.session.commit()
+    d = digest()
+    assert d["ok"] is False and "failed" in d["text"]
+    db.session.add(DigestRun(date=date(2026, 12, 6), sent=False, items=0))
+    db.session.commit()
+    assert digest()["ok"] is True
+
+
+def test_list_loading_defers_pem_but_pages_needing_it_work(client, seeded):
+    from sqlalchemy import inspect
+    from certs import queries
+    rows = queries.load(utcnow())
+    assert rows and all("pem" in inspect(c).unloaded for c, _ in rows)
+    cid = seeded["here"].id
+    assert "BEGIN CERTIFICATE" in client.get(f"/certificates/{cid}?tab=pem").get_data(as_text=True)
+    assert "BEGIN CERTIFICATE" in client.get(f"/certificates/{cid}/download?what=chain").get_data(as_text=True)

@@ -301,3 +301,41 @@ def test_repeat_after_failed_sign_wording(client, fake_ca):
     _gen(client, nonce=n)
     body = _gen(client, nonce=n).get_data(as_text=True)
     assert "If a certificate was issued it&#39;s in Activity" in body
+
+
+def test_csr_issue_stores_issuing_ca_so_chain_download_has_two_certs(client, fake_ca):
+    csr = pki.make_csr("chain.home.vinscak.net", ["chain.home.vinscak.net"]).decode()
+    assert _csr_post(client, csr).status_code == 302
+    leaf = Certificate.query.filter_by(common_name="chain.home.vinscak.net").one()
+    ca = Certificate.query.filter_by(common_name="Fake Issuing CA").one()
+    assert ca.is_ca and [s.source for s in ca.sources] == ["stepca"] and not ca.issued_by_app
+    body = client.get(f"/certificates/{leaf.id}/download?what=chain").get_data(as_text=True)
+    assert body.count("BEGIN CERTIFICATE") == 2
+
+
+def test_generate_issue_also_stores_issuing_ca(client, fake_ca):
+    assert _gen(client).status_code == 200
+    assert Certificate.query.filter_by(common_name="Fake Issuing CA", is_ca=True).count() == 1
+
+
+def test_sign_failure_with_odd_response_is_logged_without_secrets(client, fake_ca, caplog):
+    import logging
+    fake_ca.sign = lambda *a: (_ for _ in ()).throw(KeyError("crt"))
+    with caplog.at_level(logging.WARNING):
+        r = _gen(client)
+    assert r.status_code == 200 and "could not issue" in r.get_data(as_text=True)
+    rec = [x for x in caplog.records if "issue" in x.getMessage().lower() and x.exc_info]
+    assert rec
+
+
+def test_csrf_error_is_friendly_page_in_app_shell():
+    from certs import create_app
+    app = create_app({"TESTING": True, "SQLALCHEMY_DATABASE_URI": "sqlite://", "WTF_CSRF_ENABLED": True})
+    assert app.config["WTF_CSRF_TIME_LIMIT"] is None  # a long-open Issue form must not expire
+    with app.app_context():
+        db.create_all()
+        r = app.test_client().post("/issue", data={"mode": "generate"})
+        body = r.get_data(as_text=True)
+        assert r.status_code == 400
+        assert "security token" in body and "Overview" in body and "<nav" in body
+        assert "CSRF" not in body

@@ -228,3 +228,18 @@ def test_provisioners_non_json_is_stepcaerror(monkeypatch):
     monkeypatch.setattr(requests.Session, "get", lambda self, url, **kw: BadJsonResp(200))
     with pytest.raises(StepCAError, match="unexpected response"):
         make_ca().provisioner_key()
+
+
+def test_provisioner_key_decrypted_once_across_instances(stub, monkeypatch):
+    n = []
+    real = jwe.JWE.decrypt
+    monkeypatch.setattr(jwe.JWE, "decrypt", lambda self, *a, **k: (n.append(1), real(self, *a, **k))[1])
+    a, b = make_ca(), make_ca()
+    assert a.provisioner_key().thumbprint() == b.provisioner_key().thumbprint()
+    assert len(n) == 1 and len(stub["get"]) == 1
+
+
+def test_key_cache_is_per_password(stub):
+    make_ca().provisioner_key()
+    with pytest.raises(StepCAError):
+        make_ca(password="another").provisioner_key()

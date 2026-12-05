@@ -162,3 +162,15 @@ def test_flip_back_clears_and_realerts(app, outbox):
     db.session.commit()
     alerts.maybe_send_digest(D2 + timedelta(days=1))
     assert len(outbox) == 2
+
+
+def test_repeated_job_failures_collapse_to_one_item_per_kind(app, outbox):
+    alerts.maybe_send_digest(D1 - timedelta(days=1))
+    for h in range(24):
+        db.session.add(JobRun(kind="stepca-sync", started=D1 - timedelta(hours=24 - h), ok=False, message=f"unreachable {h}"))
+    db.session.add(JobRun(kind="scan-hosts", started=D1 - timedelta(hours=2), ok=False, message="boom"))
+    db.session.commit()
+    items = [i for i in alerts.collect(D1) if i.kind == "job-failed"]
+    assert len(items) == 2
+    sync = next(i for i in items if i.title == "stepca-sync")
+    assert "24" in sync.detail and "unreachable 23" in sync.detail

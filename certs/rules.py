@@ -39,18 +39,21 @@ def _supersede_key(c):
 
 
 def _superseded_ids(certs):
+    """A cert is superseded by a same-name, same-issuer cert that starts later, ends later and is not revoked
+    (so a revoked or shorter-lived test certificate never hides the live one)."""
     issuers = {c.issuer_dn for c in certs}
-    newest = {}
+    by_key = {}
     rows = db.session.execute(
-        select(Certificate.issuer_dn, Certificate.sans, Certificate.common_name, Certificate.not_before).where(
-            Certificate.issuer_dn.in_(issuers)
-        )
+        select(Certificate.issuer_dn, Certificate.sans, Certificate.common_name, Certificate.not_before,
+               Certificate.not_after).where(Certificate.issuer_dn.in_(issuers), Certificate.revoked_at.is_(None))
     ).all()
-    for issuer, sans, cn, nb in rows:
+    for issuer, sans, cn, nb, na in rows:
         k = _supersede_key(Certificate(issuer_dn=issuer, sans=sans, common_name=cn))
-        if k not in newest or nb > newest[k]:
-            newest[k] = nb
-    return {c.id for c in certs if newest.get(_supersede_key(c), c.not_before) > c.not_before}
+        by_key.setdefault(k, []).append((nb, na))
+    return {
+        c.id for c in certs
+        if any(nb > c.not_before and na > c.not_after for nb, na in by_key.get(_supersede_key(c), ()))
+    }
 
 
 def annotate(certs: list[Certificate], now: datetime) -> dict[int, CertState]:

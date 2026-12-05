@@ -74,7 +74,11 @@
 <div class="pulse" style="margin-top:16px">
   {% for kind, name in job_kinds %}
   {% set r = o.jobs[kind] %}
+  {% if kind == 'digest' %}
+  <a class="{{ 'is-warn' if r and not r.ok }}" href="{{ url_for('inventory.certificates') }}"><span class="label"><span class="dot {{ 'warn' if r and not r.ok else '' }}" style="display:inline-block;margin-right:6px"></span>{{ name }}</span><span class="value small">{{ r.text if r else 'never run' }}</span></a>
+  {% else %}
   <a class="{{ 'is-warn' if r and r.ok is false }}" href="{{ url_for('inventory.certificates') }}"><span class="label"><span class="dot {{ 'warn' if r and r.ok is false else '' }}" style="display:inline-block;margin-right:6px"></span>{{ name }}</span><span class="value small">{% if not r %}never run{% elif r.ok is false %}failed {{ r.started|local('%d.%m. %H:%M') }}{% else %}{{ r.started|local('%H:%M') }}{% if r.stats %}{% set n = r.stats.get('items') or r.stats.get('certs') or r.stats.get('count') %}{% if n is not none %} · {{ n }}{% endif %}{% endif %}{% endif %}</span></a>
+  {% endif %}
   {% endfor %}
 </div>
 {% endblock %}

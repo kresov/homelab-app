@@ -65,6 +65,18 @@ def _learn_intermediate(chain_pem: str) -> None:
         log.warning("the issuing CA expires on %s, before ISSUING_CA_NOT_AFTER (%s); capping lifetimes at the earlier date", end, cfg)
 
 
+def _store_issuing_cas(chain_pem: str, leaf_sha256: str) -> None:
+    """Put the CA certificates of step-ca's returned chain into the inventory (source stepca), so the
+    detail page can build leaf + intermediate. The caller commits."""
+    try:
+        infos = parse_certs(chain_pem.encode())
+    except CertParseError:
+        return
+    for i in infos:
+        if i.is_ca and i.sha256 != leaf_sha256:
+            upsert_certificate(i, "stepca")
+
+
 def _fmt(d: date) -> str:
     return d.strftime("%d.%m.%Y")
 
@@ -223,9 +235,12 @@ def submit():
         crt, chain = ca.sign(csr_pem, not_after.astimezone(timezone.utc), usages)
         cert_info = parse_certs(crt.encode())[0]
     except (issuer.StepCAError, CertParseError, IndexError, ValueError, KeyError, TypeError) as e:
+        # the traceback holds no key or password: those never reach an exception message (see issuer.py)
+        log.warning("issue: step-ca sign failed (%s)", type(e).__name__, exc_info=True)
         return _fail(mode, "step-ca could not issue the certificate: %s" % (str(e) or "unexpected response"))
 
     _learn_intermediate(chain)
+    _store_issuing_cas(chain, cert_info.sha256)
     cert = upsert_certificate(cert_info, "stepca", provisioner=current_app.config.get("STEPCA_PROVISIONER") or "certs-app",
                               issued_by_app=True)
     audit.record("issue", cert, {"mode": mode, "key_type": key_type, "usage": usages, "lifetime": lifetime,

@@ -5,11 +5,11 @@ from datetime import datetime, timedelta
 
 from flask import has_request_context, request
 from sqlalchemy import select
-from sqlalchemy.orm import selectinload
+from sqlalchemy.orm import defer, selectinload
 
 from . import jobs
 from .extensions import db
-from .models import Certificate, Endpoint, Observation, TrustRoot, utcnow
+from .models import Certificate, DigestRun, Endpoint, JobRun, Observation, TrustRoot, utcnow
 from .rules import AUTO_RENEWS, CertState, annotate
 
 SAVED_VIEWS = {
@@ -79,7 +79,7 @@ def load(now: datetime) -> list[tuple[Certificate, CertState]]:
         if cached and cached[0] == now:
             return cached[1]
     certs = db.session.scalars(
-        select(Certificate).options(selectinload(Certificate.sources)).order_by(Certificate.not_after, Certificate.id)
+        select(Certificate).options(defer(Certificate.pem), selectinload(Certificate.sources)).order_by(Certificate.not_after, Certificate.id)
     ).all()
     states = annotate(list(certs), now)
     rows = [(c, states[c.id]) for c in certs]
@@ -257,6 +257,23 @@ def badge_counts(now: datetime) -> dict[str, int]:
     }
 
 
+def digest_pulse() -> dict | None:
+    """Overview pulse for the digest, from digest_run (job_run only holds failed digest mails).
+    ok = a digest that sent, or had nothing to send; failed = a failed mail newer than the last ok one."""
+    last = db.session.scalar(select(DigestRun).order_by(DigestRun.date.desc()).limit(1))
+    ok_run = db.session.scalar(
+        select(DigestRun).where((DigestRun.sent.is_(True)) | (DigestRun.items == 0)).order_by(DigestRun.date.desc()).limit(1)
+    )
+    bad = db.session.scalar(select(JobRun).where(JobRun.kind == "digest", JobRun.ok.is_(False)).order_by(JobRun.id.desc()).limit(1))
+    if bad is not None and (ok_run is None or bad.started.date() > ok_run.date):
+        return {"ok": False, "text": f"failed {bad.started.strftime('%d.%m.')}"}
+    if last is None:
+        return None
+    n = last.items
+    what = "nothing to report" if n == 0 else f"{n} item{'' if n == 1 else 's'}"
+    return {"ok": True, "text": f"{last.date.strftime('%d.%m.')} · {what}"}
+
+
 def overview(now: datetime) -> dict:
     rows = load(now)
     live = [(c, st) for c, st in rows if not st.superseded]
@@ -353,7 +370,7 @@ def overview(now: datetime) -> dict:
         "by_issuer": by_issuer,
         "by_renews": by_renews,
         "by_algorithm": by_algorithm,
-        "jobs": {kind: jobs.last_run(kind) for kind, _ in JOB_KINDS},
+        "jobs": {kind: (digest_pulse() if kind == "digest" else jobs.last_run(kind)) for kind, _ in JOB_KINDS},
     }
 
 

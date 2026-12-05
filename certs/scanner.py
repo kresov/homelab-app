@@ -23,7 +23,7 @@ from .certparse import CertParseError, info_from_x509
 from .extensions import db
 from .inventory import upsert_certificate
 from .jobs import job_run
-from .models import Certificate, Endpoint, JobRun, Observation, Target, TrustRoot, utcnow
+from .models import AlertLog, Certificate, Endpoint, JobRun, Observation, Target, TrustRoot, utcnow
 
 log = logging.getLogger(__name__)
 
@@ -278,6 +278,11 @@ def _record_once(target_id, first_run, result, roots, now):
         db.session.flush()
         return created, False
     cert = upsert_certificate(info, "scan")
+    for extra in certs[1:]:  # served intermediates (and a served root) join the inventory, so chains can be built
+        try:
+            upsert_certificate(info_from_x509(extra), "scan")
+        except (ValueError, CertParseError):
+            continue
     trusted, err = verify_chain(res.chain_der, roots, now, sni or None)
     chain_hashes = [info_from_x509(c).sha256 for c in certs]
     ob = Observation.query.filter_by(endpoint_id=ep.id, certificate_id=cert.id).one_or_none()
@@ -289,6 +294,11 @@ def _record_once(target_id, first_run, result, roots, now):
     ob.trust_error = err
     ob.chain_sha256s = chain_hashes
     db.session.flush()
+    if created and ep.baseline and not trusted:
+        # the initial state is not news: mark it reported, so only a later trusted -> untrusted flip alerts
+        if AlertLog.query.filter_by(certificate_id=cert.id, threshold="untrusted").first() is None:
+            db.session.add(AlertLog(certificate_id=cert.id, threshold="untrusted", sent_on=now))
+            db.session.flush()
     return created, True
 
 
@@ -345,7 +355,7 @@ def scan_target(target: Target, now: datetime) -> dict:
 
 
 def scan(kind: str = "hosts", target_id: int | None = None) -> JobRun:
-    """kind 'hosts' = enabled host targets scheduled hourly, 'sweep' = enabled CIDR targets scheduled nightly."""
+    """kind 'hosts' = enabled targets (any kind) scheduled hourly, 'sweep' = enabled targets scheduled nightly."""
     if kind not in ("hosts", "sweep"):
         raise ValueError(f"unknown scan kind {kind!r}")
     with job_run(f"scan-{kind}") as run:
@@ -353,9 +363,9 @@ def scan(kind: str = "hosts", target_id: int | None = None) -> JobRun:
         if target_id is not None:
             q = q.filter_by(id=target_id)
         elif kind == "hosts":
-            q = q.filter_by(kind="host", schedule="hourly")
+            q = q.filter_by(schedule="hourly")
         else:
-            q = q.filter_by(kind="cidr", schedule="nightly")
+            q = q.filter_by(schedule="nightly")
         total = {"probed": 0, "open": 0, "tls": 0, "errors": 0, "new_endpoints": 0}
         for t in q.order_by(Target.id).all():
             try:

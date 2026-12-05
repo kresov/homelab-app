@@ -9,6 +9,15 @@ from certs import create_app
 from certs.extensions import db
 
 
+@pytest.fixture(autouse=True)
+def _fresh_provisioner_key_cache():
+    from certs import issuer
+
+    issuer._KEY_CACHE.clear()
+    yield
+    issuer._KEY_CACHE.clear()
+
+
 @pytest.fixture
 def app():
     app = create_app({"TESTING": True, "SQLALCHEMY_DATABASE_URI": "sqlite://", "WTF_CSRF_ENABLED": False})

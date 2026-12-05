@@ -41,7 +41,7 @@
       <label>Value<input name="value" value="{{ form.value or (edit_t.value if edit_t) or '' }}" placeholder="10.0.100.0/24 or host.example" required></label>
       <label>Ports<input name="ports" value="{{ form.ports if form else ((edit_t.ports|join(', ')) if edit_t and edit_t.ports else '') }}" placeholder="blank = default"></label>
       <label>SNI<input name="sni" value="{{ form.sni or (edit_t.sni if edit_t) or '' }}"></label>
-      <label>Schedule<select name="schedule">{% for k in ('nightly', 'hourly') %}<option {{ 'selected' if (form.schedule or (edit_t.schedule if edit_t)) == k }}>{{ k }}</option>{% endfor %}</select></label>
+      <label>Schedule<select name="schedule"><option value="" {{ 'selected' if not (form.schedule or (edit_t.schedule if edit_t)) }}>default (host hourly, network nightly)</option>{% for k in ('hourly', 'nightly') %}<option {{ 'selected' if (form.schedule or (edit_t.schedule if edit_t)) == k }}>{{ k }}</option>{% endfor %}</select></label>
     </div>
     <label>Note<input name="note" value="{{ form.note or (edit_t.note if edit_t) or '' }}"></label>
     <label class="check"><input type="checkbox" name="enabled" {{ 'checked' if (form.enabled if form else (edit_t.enabled if edit_t else true)) }}> Enabled</label>

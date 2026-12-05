@@ -3,6 +3,7 @@
 Nothing here logs or puts into an exception message the provisioner password,
 the decrypted provisioner key, generated private keys or p12 passwords.
 """
+import hashlib
 import ipaddress
 import json
 import secrets
@@ -20,9 +21,13 @@ from jwcrypto import jwa, jwe, jwk, jwt
 
 # jwcrypto caps PBES2 `p2c` at 16384 by default, but step-ca / step-cli encrypt
 # provisioner keys with 100000 (600000 in newer versions). Without raising the
-# cap, decrypting a real encryptedKey fails. The key is cached, so the slow KDF
-# runs once per process.
+# cap, decrypting a real encryptedKey fails. The key is cached per process (_KEY_CACHE).
 jwa.default_max_pbkdf2_iterations = 1_000_000
+
+# Decrypted provisioner keys, per process. A StepCA object is built per request, and the PBES2 KDF
+# (hundreds of thousands of rounds) must not run on every issue or revoke. Keyed by URL, provisioner
+# and a hash of the password, so a changed password is never served a stale key. Never logged.
+_KEY_CACHE = {}
 
 TOKEN_LIFETIME = 300
 TIMEOUT = 10
@@ -62,7 +67,9 @@ class StepCA:
         self._password = password
         self.session = requests.Session()
         self.verify = root
-        self._key = None
+
+    def _cache_key(self):
+        return (self.url, self.provisioner, hashlib.sha256(str(self._password).encode()).hexdigest())
 
     @classmethod
     def from_config(cls, app):
@@ -76,8 +83,9 @@ class StepCA:
 
     # -- provisioner key ----------------------------------------------------
     def provisioner_key(self):
-        if self._key is not None:
-            return self._key
+        cached = _KEY_CACHE.get(self._cache_key())
+        if cached is not None:
+            return cached
         try:
             resp = self.session.get(self.url + "/provisioners", timeout=TIMEOUT, verify=self.verify)
         except requests.RequestException as e:
@@ -102,7 +110,7 @@ class StepCA:
             raise StepCAError("could not decrypt the provisioner key (wrong password?)") from None
         if "kid" not in key:
             key["kid"] = key.thumbprint()
-        self._key = key
+        _KEY_CACHE[self._cache_key()] = key
         return key
 
     def token(self, subject, audience, sans=None, extra=None):

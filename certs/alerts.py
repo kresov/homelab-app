@@ -69,7 +69,8 @@ def _ep_title(e: Endpoint) -> str:
 
 def _untrusted() -> dict[int, tuple[Endpoint, Observation]]:
     """cert id -> (endpoint, observation) where the cert is the latest observation on a
-    non-ignored, non-baseline endpoint and is not trusted."""
+    non-ignored endpoint and is not trusted. (Baseline endpoints are silenced through an alert_log
+    row written by the scanner, not by skipping them here.)"""
     latest = {}
     for o in db.session.scalars(select(Observation).order_by(Observation.last_seen, Observation.id)):
         latest[o.endpoint_id] = o
@@ -78,7 +79,7 @@ def _untrusted() -> dict[int, tuple[Endpoint, Observation]]:
         if o.trusted:
             continue
         e = db.session.get(Endpoint, eid)
-        if e.ignored or e.baseline:
+        if e.ignored:
             continue
         out.setdefault(o.certificate_id, (e, o))
     return out
@@ -134,8 +135,18 @@ def collect(now: datetime) -> list[DigestItem]:
         items.append(DigestItem("issued", _cert_title(c), f"issued here, expires {c.not_after:%Y-%m-%d}",
                                 _url(f"/certificates/{c.id}"), c.id))
 
+    failed: dict[str, list[JobRun]] = {}
     for r in db.session.scalars(select(JobRun).where(JobRun.ok.is_(False), JobRun.started > since).order_by(JobRun.id)):
-        items.append(DigestItem("job-failed", r.kind, (r.message or "failed")[:300], _url("/")))
+        failed.setdefault(r.kind, []).append(r)
+    for kind, runs in failed.items():
+        last = runs[-1]
+        msg = (last.message or "failed")[:300]
+        if len(runs) == 1:
+            detail = msg
+        else:
+            detail = (f"failed {len(runs)} times, first {runs[0].started:%Y-%m-%d %H:%M} UTC, "
+                      f"last {last.started:%Y-%m-%d %H:%M} UTC. Last message: {msg}")
+        items.append(DigestItem("job-failed", kind, detail, _url("/")))
     return items
 
 

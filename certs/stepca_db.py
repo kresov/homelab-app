@@ -119,7 +119,10 @@ def _reason(rev: dict) -> str | None:
 
 
 def _upsert_once(info, provisioner, revoked_at, reason):
-    upsert_certificate(info, "stepca", provisioner=provisioner, revoked_at=revoked_at, revoked_reason=reason)
+    own = bool(provisioner) and provisioner == current_app.config.get("STEPCA_PROVISIONER")
+    # issued_by_app is only ever set here, never cleared: a cert this app issued stays marked
+    upsert_certificate(info, "stepca", provisioner=provisioner, revoked_at=revoked_at, revoked_reason=reason,
+                       issued_by_app=True if own else None)
 
 
 def apply_rows(rows: list[StepcaRow]) -> dict:

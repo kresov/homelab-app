@@ -228,3 +228,11 @@ def test_overview_untrusted_endpoint_has_inline_ignore(client, seeded_endpoint):
 def test_ignore_next_open_redirect_blocked(client, seeded_endpoint, nxt):
     r = client.post(f"/endpoints/{seeded_endpoint.id}/ignore", data={"next": nxt})
     assert r.status_code == 302 and r.headers["Location"].startswith("/installations")
+
+
+def test_target_schedule_defaults_from_kind(client):
+    client.post("/targets", data={"kind": "host", "value": "h1.example", "enabled": "on"})
+    client.post("/targets", data={"kind": "host", "value": "h2.example", "schedule": "", "enabled": "on"})
+    client.post("/targets", data={"kind": "cidr", "value": "10.9.0.0/24", "enabled": "on"})
+    got = {t.value: t.schedule for t in Target.query.all()}
+    assert got == {"h1.example": "hourly", "h2.example": "hourly", "10.9.0.0/24": "nightly"}

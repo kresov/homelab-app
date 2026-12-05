@@ -116,7 +116,8 @@ def _parse_target():
     errors = []
     kind = _clean("kind", 10)
     value = _clean("value")
-    schedule = _clean("schedule", 10) or "nightly"
+    # a host is checked often, a network swept at night, unless the form says otherwise
+    schedule = _clean("schedule", 10) or ("nightly" if kind == "cidr" else "hourly")
     if kind not in ("cidr", "host"):
         errors.append("Kind must be cidr or host.")
     if schedule not in ("hourly", "nightly"):

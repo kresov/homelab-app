@@ -154,3 +154,21 @@ def test_poisoned_row_is_skipped_others_committed(app, monkeypatch):
     assert run.ok is True
     assert run.stats["bad"] == 1 and run.stats["new"] == 2
     assert Certificate.query.count() == 2
+
+
+def test_issued_by_app_set_from_own_provisioner_never_cleared(app):
+    app.config["STEPCA_PROVISIONER"] = "certs-app"
+    ca = pki.make_ca("CA")
+    mine, other = (pki.make_leaf(ca, n, [n + ".example"])[1] for n in ("mine", "other"))
+
+    def rows(prov_mine):
+        return [
+            StepcaRow(str(mine.serial_number), pki.der(mine), {"provisioner": {"name": prov_mine}}, None),
+            StepcaRow(str(other.serial_number), pki.der(other), {"provisioner": {"name": "acme"}}, None),
+        ]
+
+    apply_rows(rows("certs-app"))
+    flags = {c.common_name: c.issued_by_app for c in Certificate.query}
+    assert flags == {"mine": True, "other": False}
+    apply_rows(rows("acme"))  # a later row with another provisioner never clears it
+    assert Certificate.query.filter_by(common_name="mine").one().issued_by_app is True

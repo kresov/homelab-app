@@ -351,3 +351,96 @@ def test_scan_job_continues_after_non_sql_failure(app, tls_server, local_roots, 
     run = scanner.scan("hosts")
     assert run.ok is True
     assert run.stats["errors"] == 1 and run.stats["tls"] == 1
+
+
+def test_nightly_host_target_is_scanned_by_the_nightly_job(app, tls_server, local_roots):
+    app.config.update(SCAN_CONNECT_TIMEOUT=0.5, SCAN_HANDSHAKE_TIMEOUT=0.7)
+    t = _target([tls_server.port])
+    t.schedule = "nightly"
+    db.session.commit()
+    assert scanner.scan("hosts").stats["probed"] == 0
+    run = scanner.scan("sweep")
+    assert run.stats["tls"] == 1
+
+
+def _digest_box(monkeypatch):
+    from certs import mailer
+    box = []
+    monkeypatch.setattr(mailer, "send", lambda subject, text, html, to: (box.append(text) or (True, "")))
+    return box
+
+
+def test_untrusted_at_baseline_is_silent_but_a_later_flip_alerts(app, tls_server, local_roots, monkeypatch):
+    from certs import alerts
+    from certs.models import AlertLog
+    app.config.update(SCAN_CONNECT_TIMEOUT=0.5, SCAN_HANDSHAKE_TIMEOUT=0.7, DIGEST_HOUR=0)
+    box = _digest_box(monkeypatch)
+    t = _target([tls_server.port], sni="scan.test")
+    n0 = utcnow()
+    scanner.scan_target(t, n0)
+    assert Observation.query.one().trusted is False
+    alerts.maybe_send_digest(n0)
+    assert box == []  # initial state is not reported
+    assert AlertLog.query.filter_by(threshold="untrusted").count() == 1
+
+    root = upsert_certificate(info_from_x509(tls_server.ca[1]), "import")
+    tr = TrustRoot(certificate_id=root.id)
+    db.session.add(tr)
+    db.session.commit()
+    n1 = n0 + timedelta(days=1)
+    scanner.scan_target(t, n1)
+    assert Observation.query.one().trusted is True
+    alerts.maybe_send_digest(n1)
+    assert box == [] and AlertLog.query.filter_by(threshold="untrusted").count() == 0
+
+    db.session.delete(tr)
+    db.session.commit()
+    n2 = n0 + timedelta(days=2)
+    scanner.scan_target(t, n2)
+    alerts.maybe_send_digest(n2)
+    assert len(box) == 1 and "scan.test" in box[0]
+
+
+def test_new_endpoint_after_baseline_still_reported(app, tls_server, pki_pair, local_roots, monkeypatch):
+    from certs import alerts
+    app.config.update(SCAN_CONNECT_TIMEOUT=0.5, SCAN_HANDSHAKE_TIMEOUT=0.7, DIGEST_HOUR=0)
+    box = _digest_box(monkeypatch)
+    t = _target([tls_server.port], sni="scan.test")
+    n0 = utcnow()
+    scanner.scan_target(t, n0)
+    alerts.maybe_send_digest(n0)
+    s2 = Srv(_tls_handler(pki_pair[2]))
+    try:
+        t.ports = [tls_server.port, s2.port]
+        db.session.commit()
+        n1 = n0 + timedelta(days=1)
+        scanner.scan_target(t, n1)
+        alerts.maybe_send_digest(n1)
+    finally:
+        s2.close()
+    assert len(box) == 1 and str(s2.port) in box[0] and "New endpoints" in box[0]
+
+
+def test_scan_records_served_intermediate(app, local_roots):
+    from cryptography.hazmat.primitives import hashes
+    root = pki.make_ca("Root R")
+    # build a real intermediate signed by root
+    import datetime as dt
+    from cryptography import x509 as X
+    from cryptography.hazmat.primitives.asymmetric import ec
+    ikey = ec.generate_private_key(ec.SECP256R1())
+    now = dt.datetime.now(dt.timezone.utc)
+    inter = (X.CertificateBuilder().subject_name(pki._name("Inter I")).issuer_name(root[1].subject)
+             .public_key(ikey.public_key()).serial_number(X.random_serial_number())
+             .not_valid_before(now - dt.timedelta(days=1)).not_valid_after(now + dt.timedelta(days=700))
+             .add_extension(X.BasicConstraints(ca=True, path_length=0), critical=True)
+             .add_extension(X.SubjectKeyIdentifier.from_public_key(ikey.public_key()), critical=False)
+             .sign(root[0], hashes.SHA256()))
+    _, leaf = pki.make_leaf((ikey, inter), "i.test", ["i.test"])
+    chain = [pki.der(leaf), pki.der(inter)]
+    res = scanner.ProbeResult(chain, None)
+    t = _target([443])
+    scanner._record(t.id, True, ("i.test", "127.0.0.1", 443, "i.test", True, res), [root[1]], utcnow())
+    db.session.commit()
+    row = Certificate.query.filter_by(common_name="Inter I").one()
+    assert row.is_ca is True and [s.source for s in row.sources] == ["scan"]
