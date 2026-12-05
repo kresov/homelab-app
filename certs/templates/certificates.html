@@ -1,0 +1,73 @@
+{% extends "base.html" %}
+{% from "macros.html" import health_chip, row_class, source_badges, renews_chip %}
+{% block title %}Certificates{% endblock %}
+{% block content %}
+<div class="page-head row">
+  <div><h1>Certificates</h1><p class="lede">One table for everything step-ca issued, the scan found, or you imported.</p></div>
+  <div style="display:flex;gap:8px"><a class="btn" href="{{ csv_url }}">Export CSV</a></div>
+</div>
+
+<div class="tabs">
+  {% for slug, name in views.items() %}
+  <a href="{{ tab_url(slug) }}" class="{{ 'on' if slug == f.view }}">{{ name }} <small>{{ counts[slug] }}</small></a>
+  {% endfor %}
+</div>
+
+<form class="filters" method="get" action="{{ url_for('inventory.certificates') }}">
+  <input type="hidden" name="view" value="{{ f.view }}">
+  <input type="search" name="q" value="{{ f.q or '' }}" placeholder="Search common name, SAN, serial, fingerprint…">
+  <select name="source" aria-label="Source"><option value="">Source: any</option>{% for k, n in sources.items() %}<option value="{{ k }}" {{ 'selected' if f.source == k }}>{{ n }}</option>{% endfor %}</select>
+  <select name="issuer" aria-label="Issuer"><option value="">Issuer: any</option>{% for i in options.issuers %}<option {{ 'selected' if f.issuer == i }}>{{ i }}</option>{% endfor %}</select>
+  <select name="algorithm" aria-label="Algorithm"><option value="">Algorithm: any</option>{% for a in options.algorithms %}<option {{ 'selected' if f.algorithm == a }}>{{ a }}</option>{% endfor %}</select>
+  <select name="renews" aria-label="Renews"><option value="">Renews: any</option>
+    <option value="automatic" {{ 'selected' if f.renews == 'automatic' }}>automatic</option>
+    <option value="manual" {{ 'selected' if f.renews == 'manual' }}>manual</option>
+    {% for k, n in renews_labels.items() %}<option value="{{ k }}" {{ 'selected' if f.renews == k }}>{{ n }}</option>{% endfor %}
+  </select>
+  <label class="toggle"><input type="checkbox" name="superseded" value="1" {{ 'checked' if f.superseded }}> show superseded</label>
+  <button class="btn small" type="submit">Apply</button>
+  <details class="cols" data-columns>
+    <summary class="btn small ghost">Columns ▾</summary>
+    <div class="cols-menu">
+      {% for key, name in [('issuer', 'Issuing CA'), ('algorithm', 'Algorithm'), ('renews', 'Renews'), ('source', 'Source'), ('expires', 'Expires'), ('served', 'Served on')] %}
+      <label><input type="checkbox" data-col-toggle="{{ key }}" checked> {{ name }}</label>
+      {% endfor %}
+    </div>
+  </details>
+</form>
+{% if chips %}
+<p class="small muted" style="margin:-4px 0 10px">Filters:
+  {% for text, url in chips %}<a class="chip" href="{{ url }}" title="Remove">{{ text }} ✕</a> {% endfor %}
+  <a class="link small" href="{{ clear_url }}">clear all</a></p>
+{% endif %}
+
+{% if rows %}
+<div class="table-scroll">
+<table class="list">
+  <thead><tr><th>Health</th><th>Common name</th><th data-col="issuer">Issuing CA</th><th data-col="algorithm">Algorithm</th><th data-col="renews">Renews</th><th data-col="source">Source</th><th class="num" data-col="expires">Expires</th><th data-col="served">Served on</th></tr></thead>
+  <tbody>
+    {% for c, st in rows %}
+    <tr class="{{ row_class(st) }}">
+      <td>{{ health_chip(label(c, st), st) }}</td>
+      <td><a class="strong" href="{{ url_for('inventory.certificate', cid=c.id) }}">{{ c.common_name or c.subject_dn }}</a>{% if c.is_ca %}<small class="sub">CA</small>{% elif c.sans|length > 1 %}<small class="sub">+ {{ c.sans|length - 1 }} more name{{ 's' if c.sans|length > 2 }}</small>{% endif %}{% if st.superseded %}<small class="sub">superseded</small>{% endif %}</td>
+      <td data-col="issuer">{{ issuer_label(c) }}</td>
+      <td data-col="algorithm">{{ c.key_type }}{% if weak(c) %} <span class="chip warn" title="weak key or signature">weak</span>{% endif %}</td>
+      <td data-col="renews">{{ renews_chip(st, renews_labels) }}</td>
+      <td data-col="source">{{ source_badges(c, letters) }}</td>
+      <td class="num" data-col="expires">{{ c.not_after|local('%d.%m.%Y') }}</td>
+      <td data-col="served">{% if where.get(c.id) %}{{ where[c.id]|join(', ') }}{% else %}<span class="muted">—</span>{% endif %}</td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+</div>
+{% else %}
+<div class="empty">No certificates match{% if chips %} these filters{% endif %}. {% if not counts.all %}Nothing has been synced yet.{% endif %}</div>
+{% endif %}
+
+<div class="pager">
+  {% if page > 1 %}<a class="btn small" href="{{ page_url(page - 1) }}">← Previous</a>{% endif %}
+  <span class="muted">{{ first }}–{{ last }} of {{ total }}</span>
+  {% if page < pages %}<a class="btn small" href="{{ page_url(page + 1) }}">Next →</a>{% endif %}
+</div>
+{% endblock %}

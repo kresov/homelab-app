@@ -1,4 +1,7 @@
+from sqlalchemy.exc import SQLAlchemyError
 from flask import Blueprint, current_app, render_template, request, url_for
+
+from .. import jobs, queries
 
 bp = Blueprint("main", __name__)
 
@@ -6,7 +9,7 @@ bp = Blueprint("main", __name__)
 NAV = [
     (None, [("Overview", "main.overview", "home")]),
     ("Inventory", [
-        ("Certificates", None, "cert"),
+        ("Certificates", "inventory.certificates", "cert"),
         ("Installations", None, "box"),
         ("Discovery", None, "radar"),
     ]),
@@ -34,13 +37,25 @@ def _item(label, endpoint, icon, badges):
 def nav():
     """Sidebar data. `badges` maps a label to (count, css class); later tasks fill it in."""
     badges = {}
+    try:
+        o = queries.overview(queries.request_now())
+        if o["attention_total"]:
+            badges["Overview"] = (o["attention_total"], "due")
+        if o["tiles"]["watched"]:
+            badges["Certificates"] = (o["tiles"]["watched"], "muted")
+        if o["tiles"]["untrusted"]:
+            badges["Installations"] = (o["tiles"]["untrusted"], "warn")
+    except SQLAlchemyError:
+        pass  # a page must still render when the database is unhappy
     nav_items = [(g, [_item(*i, badges) for i in items]) for g, items in NAV]
     return {"nav_items": nav_items, "nav_settings": _item(*SETTINGS, badges)}
 
 
 @bp.get("/")
 def overview():
-    return render_template("overview.html")
+    now = queries.request_now()
+    return render_template("overview.html", o=queries.overview(now), now=now, job_kinds=queries.JOB_KINDS,
+                           stepca=jobs.last_run("stepca-sync"))
 
 
 @bp.get("/healthz")

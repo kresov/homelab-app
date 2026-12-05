@@ -32,6 +32,27 @@ def _database_uri():
     ).render_as_string(hide_password=False)
 
 
+def _days(when):
+    """Whole days from now until `when` (naive UTC); negative once it has passed."""
+    from .models import utcnow
+
+    return int((when - utcnow()).total_seconds() // 86400)
+
+
+def _local(when, fmt="%d.%m.%Y %H:%M"):
+    """Naive-UTC datetime in the app's timezone (Europe/Zagreb)."""
+    if when is None:
+        return "—"
+    from datetime import timezone
+    from zoneinfo import ZoneInfo
+
+    try:
+        tz = ZoneInfo(os.environ.get("TZ") or "Europe/Zagreb")
+    except Exception:  # noqa: BLE001 - no tzdata: show UTC rather than fail
+        tz = timezone.utc
+    return when.replace(tzinfo=timezone.utc).astimezone(tz).strftime(fmt)
+
+
 def create_app(config=None):
     app = Flask(__name__)
     production = os.environ.get("CERTS_ENV") == "production"
@@ -84,7 +105,10 @@ def create_app(config=None):
     csrf.init_app(app)
 
     from . import models  # noqa: F401  (register tables with SQLAlchemy)
-    from .views import main
+    from .views import inventory, main
 
     app.register_blueprint(main.bp)
+    app.register_blueprint(inventory.bp)
+    app.add_template_filter(_days, "days")
+    app.add_template_filter(_local, "local")
     return app
