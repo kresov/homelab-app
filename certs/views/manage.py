@@ -3,6 +3,7 @@ import ipaddress
 import re
 from datetime import timedelta
 from pathlib import Path
+from urllib.parse import urlparse
 
 from cryptography import x509
 from cryptography.hazmat.primitives import hashes
@@ -90,7 +91,8 @@ def toggle_ignore(eid: int):
     db.session.commit()
     flash(f"{'Ignoring' if e.ignored else 'No longer ignoring'} {e.host or e.ip}:{e.port}.", "ok")
     nxt = request.form.get("next", "")
-    if nxt.startswith("/") and not nxt.startswith("//"):
+    parts = urlparse(nxt)
+    if nxt.startswith("/") and "\\" not in nxt and not nxt.startswith("//") and not parts.netloc and not parts.scheme:
         return redirect(nxt)
     return redirect(url_for("manage.installations", view="ignored" if e.ignored else "untrusted"))
 
@@ -241,7 +243,7 @@ def import_cert():
     try:
         infos = parse_certs(data, password)
     except CertParseError as exc:
-        return _import_page(str(exc) if "Could not read" in str(exc) or "empty" in str(exc) else f"Could not read the file: {exc}")
+        return _import_page(str(exc))
     if len(infos) > MAX_IMPORT_CERTS:
         return _import_page(f"Too many certificates in one import (the limit is {MAX_IMPORT_CERTS}).")
     existing = {c.sha256 for c in Certificate.query.filter(Certificate.sha256.in_([i.sha256 for i in infos]))}

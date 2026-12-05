@@ -210,3 +210,21 @@ def test_nav_lights_up(client):
     body = client.get("/").get_data(as_text=True)
     for path in ("/installations", "/discovery", "/import", "/activity", "/settings"):
         assert f'href="{path}"' in body
+
+
+def test_overview_untrusted_endpoint_has_inline_ignore(client, seeded_endpoint):
+    e = seeded_endpoint
+    body = client.get("/").get_data(as_text=True)
+    assert f"/endpoints/{e.id}/ignore" in body and "ep.example:443" in body and "untrusted" in body
+    r = client.post(f"/endpoints/{e.id}/ignore", data={"next": "/"})
+    assert r.status_code == 302 and r.headers["Location"] == "/"
+    body = client.get("/").get_data(as_text=True)
+    assert f"/endpoints/{e.id}/ignore" not in body
+    from certs import queries
+    assert queries.badge_counts(utcnow())["attention"] == 0
+
+
+@pytest.mark.parametrize("nxt", ["/\evil.example", "//evil.example", "https://evil.example/", "http:/x", "relative"])
+def test_ignore_next_open_redirect_blocked(client, seeded_endpoint, nxt):
+    r = client.post(f"/endpoints/{seeded_endpoint.id}/ignore", data={"next": nxt})
+    assert r.status_code == 302 and r.headers["Location"].startswith("/installations")

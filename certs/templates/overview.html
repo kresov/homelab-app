@@ -39,7 +39,11 @@
   <section class="card">
     <div class="card-head"><h2>Needs attention</h2><a href="{{ url_for('inventory.certificates', view='expiring-30') }}">All →</a></div>
     {% for a in o.attention %}
+    {% if a.endpoint %}{% set e = a.endpoint %}
+    <div class="mini-row"><span><span class="strong">{{ e.host or e.ip }}:{{ e.port }}</span>{% if e.sni %} <small class="sub">SNI {{ e.sni }}</small>{% endif %}<small class="sub"><a href="{{ url_for('inventory.certificate', cid=a.cert.id) }}">{{ a.cert.common_name or a.cert.subject_dn }}</a> · {{ a.sub }}</small></span><span class="num"><span class="chip warn">untrusted</span> {% with next='/' %}{% include "_ignore_form.html" %}{% endwith %}</span></div>
+    {% else %}
     <a class="mini-row" href="{{ url_for('inventory.certificate', cid=a.cert.id) }}"><span><span class="strong">{{ a.cert.common_name or a.cert.subject_dn }}</span><small class="sub">{{ a.sub }}</small></span><span class="num">{{ health_chip(a.label, a.state) }}</span></a>
+    {% endif %}
     {% else %}
     <div class="empty small">Nothing needs attention.</div>
     {% endfor %}

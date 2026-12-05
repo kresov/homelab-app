@@ -221,8 +221,29 @@ def _bars(counter: Counter, order=None):
 def _attention(watched):
     return [
         (c, st) for c, st in watched
-        if c.revoked_at is None and (st.health in ("expired", "7d", "30d", "renewal-late") or st.untrusted)
+        if c.revoked_at is None and st.health in ("expired", "7d", "30d", "renewal-late")
     ]
+
+
+def untrusted_endpoints(now: datetime):
+    """[(Endpoint, Observation, Certificate)] for non-ignored endpoints whose newest observation is untrusted.
+    One query, cached per request; ordered by host:port."""
+    def build():
+        newest = {}
+        for e, o, c in db.session.execute(
+            select(Endpoint, Observation, Certificate)
+            .join(Observation, Observation.endpoint_id == Endpoint.id)
+            .join(Certificate, Observation.certificate_id == Certificate.id)
+        ):
+            cur = newest.get(e.id)
+            if cur is None or (o.last_seen, o.id) > (cur[1].last_seen, cur[1].id):
+                newest[e.id] = (e, o, c)
+        rows = [r for r in newest.values() if not r[0].ignored and not r[1].trusted]
+        return sorted(rows, key=lambda r: (r[0].host or r[0].ip, r[0].port, r[0].sni))
+
+    if not has_request_context():
+        return build()
+    return request.environ.setdefault("certs.untrusted_endpoints", build())
 
 
 def badge_counts(now: datetime) -> dict[str, int]:
@@ -230,7 +251,7 @@ def badge_counts(now: datetime) -> dict[str, int]:
     live = [(c, st) for c, st in load(now) if not st.superseded]
     watched = [(c, st) for c, st in live if st.watched]
     return {
-        "attention": len(_attention(watched)),
+        "attention": len(_attention(watched)) + len(untrusted_endpoints(now)),
         "watched": len(watched),
         "untrusted": sum(1 for _, st in live if st.untrusted),
     }
@@ -274,13 +295,26 @@ def overview(now: datetime) -> dict:
         b["pct"] = round(100 * b["count"] / top) if top else 0
 
     attention_rows = _attention(watched)
+    untrusted_rows = untrusted_endpoints(now)
     severity = {"expired": 0, "renewal-late": 1, "7d": 2, "30d": 3, "ok": 4}
     attention_rows.sort(key=lambda r: (severity.get(r[1].health, 4), r[0].not_after))
-    attention_all = len(attention_rows)
-    attention_rows = attention_rows[:8]
-    where = served_on([c.id for c, _ in attention_rows], now)
+    attention_all = len(attention_rows) + len(untrusted_rows)
+    # untrusted endpoints rank after expired / renewal-late / 7 days and before the 30-day warnings
+    ranked = [((severity.get(st.health, 4), c.not_after), "cert", (c, st)) for c, st in attention_rows]
+    ranked += [((2.5, o.last_seen), "endpoint", (e, o, c)) for e, o, c in untrusted_rows]
+    ranked.sort(key=lambda r: r[0])
+    ranked = ranked[:8]
+    where = served_on([r[2][0].id for r in ranked if r[1] == "cert"], now)
     attention = []
-    for c, st in attention_rows:
+    for _, kind, row in ranked:
+        if kind == "endpoint":
+            e, o, c = row
+            attention.append({
+                "cert": c, "state": None, "endpoint": e, "label": "untrusted", "tone": "warn",
+                "sub": o.trust_error or issuer_label(c),
+            })
+            continue
+        c, st = row
         bits = [issuer_label(c)]
         if st.health == "renewal-late":
             bits = ["automatic renewal is late, no newer certificate yet"]
@@ -289,7 +323,7 @@ def overview(now: datetime) -> dict:
         if where.get(c.id):
             bits.append(", ".join(where[c.id][:3]))
         attention.append({
-            "cert": c, "state": st, "label": health_label(c, st),
+            "cert": c, "state": st, "endpoint": None, "label": health_label(c, st),
             "tone": "due" if st.health in ("expired", "7d", "renewal-late") else "warn",
             "sub": " · ".join(bits),
         })
