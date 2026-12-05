@@ -13,7 +13,7 @@ def _summary(run) -> None:
     if run.ok:
         click.echo(f"{run.kind}: ok {run.stats or {}}")
         return
-    click.echo(f"{run.kind}: failed: {run.message}", err=False)
+    click.echo(f"{run.kind}: failed: {run.message}", err=True)
     sys.exit(1)
 
 
@@ -41,7 +41,7 @@ def register(app) -> None:
         from . import scanner
         from .models import Target, utcnow
 
-        if host:
+        if host is not None:
             name, _, port = host.partition(":")
             if not name or (port and not port.isdigit()):
                 raise click.BadParameter("expected HOST or HOST:PORT", param_hint="--host")
@@ -53,7 +53,7 @@ def register(app) -> None:
             return
         if target_id is not None:
             if db.session.get(Target, target_id) is None:
-                click.echo(f"scan: no target with id {target_id}")
+                click.echo(f"scan: no target with id {target_id}", err=True)
                 sys.exit(1)
         _summary(scanner.scan(kind, target_id))
 
@@ -65,7 +65,7 @@ def register(app) -> None:
         from . import alerts
         from .models import utcnow
 
-        result = alerts.maybe_send_digest(utcnow(), force=force, dry_run=dry_run)
+        result = alerts.maybe_send_digest(utcnow(), force=force or dry_run, dry_run=dry_run)
         if dry_run:
             click.echo("dry run: nothing sent")
             click.echo(result)
@@ -85,13 +85,13 @@ def register(app) -> None:
 
         data = Path(file).read_bytes()
         if len(data) > current_app.config["MAX_CONTENT_LENGTH"]:
-            click.echo("import: file is larger than 1 MB")
+            click.echo("import: file is larger than 1 MB", err=True)
             sys.exit(1)
         password = Path(password_file).read_bytes().strip() if password_file else None
         try:
             infos = parse_certs(data, password)
         except CertParseError as exc:
-            click.echo(f"import: failed: {exc}")
+            click.echo(f"import: failed: {exc}", err=True)
             sys.exit(1)
         saved = [upsert_certificate(i, "import") for i in infos]
         audit.record("import", saved[0] if len(saved) == 1 else None,
