@@ -8,3 +8,4 @@ cryptography==51.0.1
 jwcrypto==1.6.3
 certifi==2026.11.20
 requests==2.34.2
+tzdata==2026.6
