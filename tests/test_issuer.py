@@ -36,7 +36,7 @@ def provisioner():
     key["kid"] = key.thumbprint()
     token = jwe.JWE(
         key.export_private().encode(),
-        json.dumps({"alg": "PBES2-HS256+A128KW", "enc": "A256GCM", "cty": "jwk+json", "p2c": 1000}),
+        json.dumps({"alg": "PBES2-HS256+A128KW", "enc": "A256GCM", "cty": "jwk+json", "p2c": 600000}),
     )
     token.add_recipient(jwk.JWK.from_password(PASSWORD))
     return key, token.serialize(compact=True)

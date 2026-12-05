@@ -16,7 +16,13 @@ from cryptography.hazmat.primitives.asymmetric import ec, rsa
 from cryptography.hazmat.primitives.serialization import pkcs12
 from cryptography.hazmat.primitives.serialization.pkcs12 import PBES
 from cryptography.x509.oid import NameOID
-from jwcrypto import jwe, jwk, jwt
+from jwcrypto import jwa, jwe, jwk, jwt
+
+# jwcrypto caps PBES2 `p2c` at 16384 by default, but step-ca / step-cli encrypt
+# provisioner keys with 100000 (600000 in newer versions). Without raising the
+# cap, decrypting a real encryptedKey fails. The key is cached, so the slow KDF
+# runs once per process.
+jwa.default_max_pbkdf2_iterations = 1_000_000
 
 TOKEN_LIFETIME = 300
 TIMEOUT = 10
