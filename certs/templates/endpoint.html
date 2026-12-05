@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% block title %}{{ e.host or e.ip }}:{{ e.port }}{% endblock %}
+{% block content %}
+<div class="page-head row">
+  <div><h1>{{ e.host or e.ip }}:{{ e.port }}</h1><p class="lede">{{ e.ip }}{% if e.sni %} · SNI {{ e.sni }}{% endif %}{% if e.ignored %} · ignored{% endif %}</p></div>
+  <div>{% with e=e %}{% include "_ignore_form.html" %}{% endwith %}</div>
+</div>
+<section class="card">
+  <dl class="kv">
+    <dt>Protocol</dt><dd>{{ e.protocol }}</dd>
+    <dt>Target</dt><dd>{{ target.value if target else '—' }}</dd>
+    <dt>First / last seen</dt><dd>{{ e.first_seen|local }} / {{ e.last_seen|local }}</dd>
+    <dt>Last error</dt><dd>{{ e.last_error or '—' }}</dd>
+    {% if e.ignored %}<dt>Ignored</dt><dd>{{ e.ignored_note or 'yes' }}</dd>{% endif %}
+  </dl>
+</section>
+<h2 style="margin-top:20px">Certificates seen here</h2>
+{% if observations %}
+<table class="list">
+  <thead><tr><th>Certificate</th><th>Trust</th><th>First seen</th><th>Last seen</th></tr></thead>
+  <tbody>{% for o, c in observations %}
+    <tr><td><a class="strong" href="{{ url_for('inventory.certificate', cid=c.id) }}">{{ c.common_name or c.subject_dn }}</a></td>
+    <td>{% if o.trusted %}<span class="chip books">trusted</span>{% else %}<span class="chip warn">untrusted</span>{% endif %}{% if o.trust_error %}<small class="sub">{{ o.trust_error }}</small>{% endif %}</td>
+    <td>{{ o.first_seen|local }}</td><td>{{ o.last_seen|local }}</td></tr>{% endfor %}</tbody>
+</table>
+{% else %}<div class="empty">No certificate has been recorded for this endpoint.</div>{% endif %}
+<p><a href="{{ url_for('manage.installations') }}">← Installations</a></p>
+{% endblock %}

@@ -10,16 +10,16 @@ NAV = [
     (None, [("Overview", "main.overview", "home")]),
     ("Inventory", [
         ("Certificates", "inventory.certificates", "cert"),
-        ("Installations", None, "box"),
-        ("Discovery", None, "radar"),
+        ("Installations", "manage.installations", "box"),
+        ("Discovery", "manage.discovery", "radar"),
     ]),
     ("Lifecycle", [
         ("Issue", None, "plus"),
-        ("Import", None, "import"),
-        ("Activity", None, "clock"),
+        ("Import", "manage.import_cert", "import"),
+        ("Activity", "manage.activity", "clock"),
     ]),
 ]
-SETTINGS = ("Settings", None, "gear")
+SETTINGS = ("Settings", "manage.settings", "gear")
 
 
 def _item(label, endpoint, icon, badges):

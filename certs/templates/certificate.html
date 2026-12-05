@@ -48,14 +48,15 @@
 {% elif tab == 'installations' %}
 {% if observations %}
 <table class="list">
-  <thead><tr><th>Endpoint</th><th>Trust</th><th>Now</th><th>First seen</th><th>Last seen</th></tr></thead>
+  <thead><tr><th>Endpoint</th><th>Trust</th><th>Now</th><th>First seen</th><th>Last seen</th><th></th></tr></thead>
   <tbody>
   {% for o, e in observations %}
     <tr>
-      <td><a class="strong" href="/endpoints/{{ e.id }}">{{ e.host or e.ip }}:{{ e.port }}</a>{% if e.sni %}<small class="sub">SNI {{ e.sni }}</small>{% endif %}{% if e.ignored %}<small class="sub">ignored</small>{% endif %}</td>
+      <td><a class="strong" href="{{ url_for('manage.endpoint', eid=e.id) }}">{{ e.host or e.ip }}:{{ e.port }}</a>{% if e.sni %}<small class="sub">SNI {{ e.sni }}</small>{% endif %}{% if e.ignored %}<small class="sub">ignored</small>{% endif %}</td>
       <td>{% if o.trusted %}<span class="chip books">trusted</span>{% else %}<span class="chip warn">untrusted</span>{% endif %}{% if o.trust_error %}<small class="sub">{{ o.trust_error }}</small>{% endif %}</td>
       <td>{{ 'served now' if o.id in current else 'replaced' }}</td>
       <td>{{ o.first_seen|local }}</td><td>{{ o.last_seen|local }}</td>
+      <td>{% include "_ignore_form.html" %}</td>
     </tr>
   {% endfor %}
   </tbody>

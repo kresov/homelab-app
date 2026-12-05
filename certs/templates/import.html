@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% block title %}Import{% endblock %}
+{% block content %}
+<div class="page-head"><h1>Import</h1><p class="lede">Add certificates you got elsewhere. PEM, DER, .crt or .p12 (its password is used once; only the certificates are kept, never a key).</p></div>
+{% if error %}<div class="banner error">{{ error }}</div>{% endif %}
+{% if preview %}
+<form method="post" action="{{ url_for('manage.import_cert') }}" class="form">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <input type="hidden" name="step" value="save">
+  <input type="hidden" name="payload" value="{{ payload }}">
+  <table class="list">
+    <thead><tr><th>Common name</th><th>Issuer</th><th>Expires</th><th>Type</th><th>Trust</th></tr></thead>
+    <tbody>{% for i, known in preview %}
+      <tr><td><span class="strong">{{ i.common_name or i.subject_dn }}</span><small class="sub">{{ i.sans|join(', ') }}</small>{% if known %}<small class="sub">already in the inventory</small>{% endif %}</td>
+      <td>{{ i.issuer_dn }}</td><td>{{ i.not_after|local('%d.%m.%Y') }}</td><td>{{ 'CA' if i.is_ca else 'leaf' }} · {{ i.key_type }}</td>
+      <td>{% if i.is_ca %}<label class="check"><input type="checkbox" name="trust_{{ i.sha256 }}"> trust this root</label>{% else %}<span class="muted">—</span>{% endif %}</td></tr>{% endfor %}</tbody>
+  </table>
+  <div class="form-actions"><button class="btn primary" type="submit">Save {{ preview|length }} certificate{{ 's' if preview|length != 1 }}</button><a class="btn ghost" href="{{ url_for('manage.import_cert') }}">Cancel</a></div>
+</form>
+{% else %}
+<form method="post" action="{{ url_for('manage.import_cert') }}" enctype="multipart/form-data" class="form card" style="max-width:640px">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <label>Paste PEM<textarea name="pem" rows="8" placeholder="-----BEGIN CERTIFICATE-----"></textarea></label>
+  <label>Or choose a file (up to 1 MB)<input type="file" name="file"></label>
+  <label>.p12 password (only for .p12 files)<input type="password" name="password" autocomplete="off"></label>
+  <div class="form-actions"><button class="btn primary" type="submit">Preview</button></div>
+</form>
+{% endif %}
+{% endblock %}

@@ -53,6 +53,14 @@ def _local(when, fmt="%d.%m.%Y %H:%M"):
     return when.replace(tzinfo=timezone.utc).astimezone(tz).strftime(fmt)
 
 
+def _too_large(_exc):
+    from flask import render_template
+
+    return render_template(
+        "error.html", title="Upload too large", message="That upload is larger than the 1 MB limit. A certificate is a few kilobytes: check you chose the right file."
+    ), 413
+
+
 def create_app(config=None):
     app = Flask(__name__)
     production = os.environ.get("CERTS_ENV") == "production"
@@ -105,10 +113,12 @@ def create_app(config=None):
     csrf.init_app(app)
 
     from . import models  # noqa: F401  (register tables with SQLAlchemy)
-    from .views import inventory, main
+    from .views import inventory, main, manage
 
     app.register_blueprint(main.bp)
     app.register_blueprint(inventory.bp)
+    app.register_blueprint(manage.bp)
+    app.register_error_handler(413, _too_large)
     app.add_template_filter(_days, "days")
     app.add_template_filter(_local, "local")
     return app

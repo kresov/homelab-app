@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% block title %}Installations{% endblock %}
+{% block content %}
+<div class="page-head"><h1>Installations</h1><p class="lede">Where certificates are served. Check this list after a renewal.</p></div>
+<div class="tabs">
+  {% for slug, name in views.items() %}<a href="{{ url_for('manage.installations', view=slug) }}" class="{{ 'on' if slug == view }}">{{ name }} <small>{{ counts[slug] }}</small></a>{% endfor %}
+</div>
+{% if rows %}
+<div class="table-scroll">
+<table class="list">
+  <thead><tr><th>Endpoint</th><th>SNI</th><th>Current certificate</th><th>Trusted</th><th>Last seen</th><th>Last error</th><th></th></tr></thead>
+  <tbody>
+  {% for e, o, c in rows %}
+    <tr>
+      <td><a class="strong" href="{{ url_for('manage.endpoint', eid=e.id) }}">{{ e.host or e.ip }}:{{ e.port }}</a>{% if e.host and e.host != e.ip %}<small class="sub">{{ e.ip }}</small>{% endif %}</td>
+      <td>{{ e.sni or '—' }}</td>
+      <td>{% if c %}<a href="{{ url_for('inventory.certificate', cid=c.id) }}">{{ c.common_name or c.subject_dn }}</a>{% else %}<span class="muted">none</span>{% endif %}</td>
+      <td>{% if o is none %}<span class="muted">—</span>{% elif o.trusted %}<span class="chip books">✓ trusted</span>{% else %}<span class="chip warn">✗ untrusted</span>{% if o.trust_error %}<small class="sub">{{ o.trust_error }}</small>{% endif %}{% endif %}</td>
+      <td>{{ e.last_seen|local }}</td>
+      <td>{% if e.last_error %}<small class="sub">{{ e.last_error }}</small>{% else %}<span class="muted">—</span>{% endif %}</td>
+      <td>{% include "_ignore_form.html" %}</td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% else %}<div class="empty">Nothing in this view.</div>{% endif %}
+{% endblock %}
