@@ -120,6 +120,9 @@ def create_app(config=None):
     app.register_blueprint(inventory.bp)
     app.register_blueprint(manage.bp)
     app.register_blueprint(issue.bp)
+    from . import cli
+
+    cli.register(app)
     app.register_error_handler(413, _too_large)
     app.add_template_filter(_days, "days")
     app.add_template_filter(_local, "local")
