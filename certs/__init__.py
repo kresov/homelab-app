@@ -81,6 +81,7 @@ def create_app(config=None):
     migrate.init_app(app, db, directory=str(Path(__file__).resolve().parents[1] / "migrations"))
     csrf.init_app(app)
 
+    from . import models  # noqa: F401  (register tables with SQLAlchemy)
     from .views import main
 
     app.register_blueprint(main.bp)
