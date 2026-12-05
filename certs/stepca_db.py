@@ -12,18 +12,21 @@ Every table has two bytea columns, `nkey` and `nvalue`:
 Only x509_certs is required. Nothing here ever writes to step-ca's database.
 """
 import json
+import logging
 from dataclasses import dataclass
 from datetime import datetime, timezone
 
 from cryptography import x509
 from flask import current_app
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
 from .certparse import CertParseError, info_from_x509
 from .extensions import db
 from .inventory import upsert_certificate
 from .jobs import job_run
 from .models import Certificate, JobRun
+
+log = logging.getLogger(__name__)
 
 
 class StepcaNotConfigured(Exception):
@@ -137,13 +140,19 @@ def apply_rows(rows: list[StepcaRow]) -> dict:
             stats["revoked"] += 1
         existed = Certificate.query.filter_by(sha256=info.sha256).first() is not None
         try:
-            with db.session.begin_nested():
-                _upsert_once(info, provisioner, revoked_at, reason)
-        except IntegrityError:
-            # the scanner inserted the same sha256 concurrently; it exists now, so update
-            existed = True
-            with db.session.begin_nested():
-                _upsert_once(info, provisioner, revoked_at, reason)
+            try:
+                with db.session.begin_nested():
+                    _upsert_once(info, provisioner, revoked_at, reason)
+            except IntegrityError:
+                # the scanner inserted the same sha256 concurrently; it exists now, so update
+                existed = True
+                with db.session.begin_nested():
+                    _upsert_once(info, provisioner, revoked_at, reason)
+        except SQLAlchemyError as exc:
+            # savepoint already rolled back; skip this row, keep the others
+            log.warning("step-ca sync: skipping serial %s: %s", row.serial, type(exc).__name__)
+            stats["bad"] += 1
+            continue
         if not existed:
             stats["new"] += 1
     db.session.commit()

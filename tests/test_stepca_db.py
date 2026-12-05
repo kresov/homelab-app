@@ -134,3 +134,23 @@ def test_insert_race_retries_as_update(app, monkeypatch):
     stats = apply_rows(rows)
     assert len(calls) == 2
     assert stats["new"] == 0 and Certificate.query.count() == 1
+
+
+def test_poisoned_row_is_skipped_others_committed(app, monkeypatch):
+    from sqlalchemy.exc import DataError
+
+    certs = _certs(3)
+    rows = fetch_rows(FakeConn(_tables(certs, rev=False)))
+    real = stepca_db.upsert_certificate
+    bad_serial = certs[1].serial_number
+
+    def poisoned(info, source, **kw):
+        if int(info.serial_hex, 16) == bad_serial:
+            raise DataError("insert", {}, Exception("value too long"))
+        return real(info, source, **kw)
+
+    monkeypatch.setattr(stepca_db, "upsert_certificate", poisoned)
+    run = sync(lambda: FakeConn(_tables(certs, rev=False)))
+    assert run.ok is True
+    assert run.stats["bad"] == 1 and run.stats["new"] == 2
+    assert Certificate.query.count() == 2
