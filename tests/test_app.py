@@ -18,6 +18,7 @@ def test_secret_reads_file(tmp_path, monkeypatch):
 
 def test_production_requires_secret_key(monkeypatch):
     import pytest; from certs import create_app
+    monkeypatch.delenv("SECRET_KEY", raising=False); monkeypatch.delenv("SECRET_KEY_FILE", raising=False)
     monkeypatch.setenv("CERTS_ENV", "production"); monkeypatch.setenv("DATABASE_URL", "sqlite://")
     with pytest.raises(RuntimeError):
         create_app()
