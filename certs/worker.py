@@ -65,17 +65,23 @@ def advisory_lock(kind: str) -> Iterator[bool]:
         return
     from sqlalchemy import text
 
-    conn = db.engine.connect()
+    conn = db.engine.connect().execution_options(isolation_level="AUTOCOMMIT")
     got = False
     try:
         got = bool(conn.execute(text("SELECT pg_try_advisory_lock(hashtext(:k))"), {"k": kind}).scalar())
         yield got
     finally:
+        # AUTOCOMMIT: the connection is never "idle in transaction" during the job.
+        # A session lock outlives close() (the connection goes back to the pool still
+        # holding it), so if unlock fails the connection is invalidated, not pooled.
         try:
             if got:
                 conn.execute(text("SELECT pg_advisory_unlock(hashtext(:k))"), {"k": kind})
+        except Exception:  # noqa: BLE001
+            log.exception("worker: unlock of %s failed, discarding connection", kind)
+            conn.invalidate()
         finally:
-            conn.close()  # closing the session also drops any lock left behind
+            conn.close()
 
 
 def backup(now: datetime) -> JobRun:
@@ -129,12 +135,19 @@ def _run_kind(kind: str, now: datetime, args: dict | None) -> None:
         raise ValueError(f"unknown job kind {kind!r}")
 
 
-def _locked_run(kind: str, now: datetime, args: dict | None = None) -> bool:
-    """True if the job ran (or failed trying); False if another worker holds the lock."""
+def _locked_run(kind: str, now: datetime, args: dict | None = None, recheck_local: datetime | None = None) -> bool:
+    """True if the job ran (or failed trying); False if another worker holds the lock
+    or, for scheduled runs (`recheck_local` given), another worker just ran it."""
     with advisory_lock(kind) as got:
         if not got:
             log.info("worker: %s busy elsewhere, skipped", kind)
             return False
+        if recheck_local is not None:
+            # due() was decided before we got the lock; a peer may have run it since.
+            db.session.rollback()  # fresh read, no stale snapshot
+            if not due(kind, recheck_local, jobs.last_run(kind)):
+                log.info("worker: %s already run by another worker, skipped", kind)
+                return False
         try:
             _run_kind(kind, now, args)
         except Exception:  # noqa: BLE001 - one job must not stop the others
@@ -165,7 +178,7 @@ def tick(now: datetime) -> list[str]:
             db.session.rollback()
             log.exception("worker: schedule check for %s failed", kind)
             continue
-        if _locked_run(kind, now):
+        if _locked_run(kind, now, recheck_local=now_local):
             ran.append(kind)
     return ran
 

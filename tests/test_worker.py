@@ -112,3 +112,43 @@ def test_backup_skips_on_sqlite(app):
     assert run.ok is True
     assert run.stats == {"skipped": "sqlite"}
     assert run.kind == "backup"
+
+
+def test_scheduled_run_rechecks_due_inside_lock(app, fakes, monkeypatch):
+    from contextlib import contextmanager
+
+    @contextmanager
+    def peer_ran_first(kind):
+        # a peer finished the job between our due() check and our lock
+        if kind == "stepca-sync":
+            db.session.add(JobRun(kind=kind, started=datetime(2026, 12, 5, 12, 0), ok=True))
+            db.session.commit()
+        yield True
+
+    monkeypatch.setattr(worker, "advisory_lock", peer_ran_first)
+    ran = worker.tick(datetime(2026, 12, 5, 12, 0))
+    assert "stepca-sync" not in ran
+    assert "stepca-sync" not in fakes
+    assert "scan-hosts" in ran
+
+
+def test_run_forever_survives_exception_and_stops_on_sigterm(app, monkeypatch):
+    import signal
+
+    calls = []
+
+    def fake_tick(now):
+        calls.append(now)
+        if len(calls) == 1:
+            raise RuntimeError("boom")
+        signal.getsignal(signal.SIGTERM)(signal.SIGTERM, None)  # ask the loop to stop
+        return []
+
+    monkeypatch.setattr(worker, "tick", fake_tick)
+    old = {s: signal.getsignal(s) for s in (signal.SIGTERM, signal.SIGINT)}
+    try:
+        worker.run_forever(interval=0)  # Event.wait(0): no real sleep
+    finally:
+        for s, h in old.items():
+            signal.signal(s, h)
+    assert len(calls) == 2
