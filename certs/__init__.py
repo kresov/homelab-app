@@ -1,0 +1,87 @@
+import os
+from pathlib import Path
+
+from flask import Flask
+from sqlalchemy.engine import URL
+from werkzeug.middleware.proxy_fix import ProxyFix
+
+from .extensions import csrf, db, migrate
+
+BUNDLED_ROOT = Path(__file__).resolve().parent / "static" / "root_ca.crt"
+
+
+def _secret(name, default=None):
+    """Read NAME_FILE (a Swarm secret path) if set, else the NAME env var."""
+    path = os.environ.get(f"{name}_FILE")
+    if path:
+        return Path(path).read_text().strip()
+    return os.environ.get(name, default)
+
+
+def _database_uri():
+    url = os.environ.get("DATABASE_URL")
+    if url:
+        return url
+    return URL.create(
+        "postgresql+psycopg",
+        username=os.environ.get("POSTGRES_USER", "certs"),
+        password=_secret("POSTGRES_PASSWORD", ""),
+        host=os.environ.get("POSTGRES_HOST", "db"),
+        port=int(os.environ.get("POSTGRES_PORT", "5432")),
+        database=os.environ.get("POSTGRES_DB", "certs"),
+    ).render_as_string(hide_password=False)
+
+
+def create_app(config=None):
+    app = Flask(__name__)
+    production = os.environ.get("CERTS_ENV") == "production"
+    env = os.environ.get
+
+    app.config.update(
+        SECRET_KEY=_secret("SECRET_KEY"),
+        SQLALCHEMY_DATABASE_URI=_database_uri() if production or env("DATABASE_URL") else "sqlite:///certs-dev.db",
+        SQLALCHEMY_TRACK_MODIFICATIONS=False,
+        SESSION_COOKIE_SECURE=production,
+        SESSION_COOKIE_HTTPONLY=True,
+        SESSION_COOKIE_SAMESITE="Lax",
+        PREFERRED_URL_SCHEME="https" if production else "http",
+        MAX_CONTENT_LENGTH=1_048_576,
+        SITE_URL=env("SITE_URL", "https://certs.home.vinscak.net"),
+        # step-ca: API verified against the bundled root, read-only DB role, provisioner for issuing
+        STEPCA_URL=env("STEPCA_URL", "https://ca.home.vinscak.net:9000"),
+        STEPCA_ROOT=env("STEPCA_ROOT", str(BUNDLED_ROOT)),
+        STEPCA_DB_HOST=env("STEPCA_DB_HOST", "10.0.100.21"),
+        STEPCA_DB_NAME=env("STEPCA_DB_NAME", "stepca"),
+        STEPCA_DB_USER=env("STEPCA_DB_USER", "certs_ro"),
+        STEPCA_DB_PASSWORD=_secret("STEPCA_DB_PASSWORD"),
+        STEPCA_PROVISIONER=env("STEPCA_PROVISIONER", "certs-app"),
+        STEPCA_PROVISIONER_PASSWORD=_secret("STEPCA_PROVISIONER_PASSWORD"),
+        # mail through the homelab Postfix relay; empty host = log instead of send
+        SMTP_HOST=env("SMTP_HOST", ""),
+        SMTP_PORT=int(env("SMTP_PORT", "25")),
+        MAIL_FROM=env("MAIL_FROM", "certs <noreply@vinscak.net>"),
+        ALERT_TO=env("ALERT_TO", "kreso@vinscak.net"),
+        DIGEST_HOUR=int(env("DIGEST_HOUR", "7")),
+        # scanner
+        SCAN_CONCURRENCY=int(env("SCAN_CONCURRENCY", "32")),
+        SCAN_CONNECT_TIMEOUT=float(env("SCAN_CONNECT_TIMEOUT", "1")),
+        SCAN_HANDSHAKE_TIMEOUT=float(env("SCAN_HANDSHAKE_TIMEOUT", "3")),
+        BACKUP_DIR=env("BACKUP_DIR", "/backup"),
+    )
+    if config:
+        app.config.update(config)
+    if production and not app.config["SECRET_KEY"]:
+        raise RuntimeError("SECRET_KEY / SECRET_KEY_FILE is required in production")
+    if not app.config["SECRET_KEY"]:
+        app.config["SECRET_KEY"] = "dev-only-not-secret"
+
+    app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1)
+
+    db.init_app(app)
+    migrate.init_app(app, db, directory=str(Path(__file__).resolve().parents[1] / "migrations"))
+    csrf.init_app(app)
+
+    from .views import main
+
+    app.register_blueprint(main.bp)
+    return app

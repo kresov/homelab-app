@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en" data-mode="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark light">
+  <title>{% block title %}certs{% endblock %} · certs</title>
+  <script>
+    /* skin before first paint: the saved choice, else the system setting */
+    (function () {
+      var m = null;
+      try { m = localStorage.getItem("certs-mode"); } catch (e) {}
+      if (m !== "light" && m !== "dark") m = window.matchMedia && matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark";
+      document.documentElement.setAttribute("data-mode", m);
+    })();
+  </script>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%233d8bd4'/><text x='16' y='21' font-size='11' font-weight='800' text-anchor='middle' fill='white' font-family='system-ui'>CA</text></svg>">
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+  <script src="{{ url_for('static', filename='app.js') }}" defer></script>
+</head>
+<body class="{% block body_class %}{% endblock %}">
+{% set nav_icons = {
+  'home': '<path d="M3 11 12 4l9 7"/><path d="M5 10v10h14V10"/>',
+  'cert': '<path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6M8 13h8M8 17h5"/>',
+  'box': '<path d="M21 8 12 3 3 8v8l9 5 9-5z"/><path d="M3 8l9 5 9-5M12 13v8"/>',
+  'radar': '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4"/><path d="M12 12 18 6"/>',
+  'plus': '<path d="M12 5v14M5 12h14"/>',
+  'import': '<path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M4 19h16"/>',
+  'clock': '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+  'gear': '<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/>',
+  'moon': '<path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/>',
+} %}
+{% set nav_here = namespace(group=none, label=none) %}
+{% for group, items in nav_items %}{% for it in items %}{% if it.active %}{% set nav_here.group = group %}{% set nav_here.label = it.label %}{% endif %}{% endfor %}{% endfor %}
+{% if nav_settings.active %}{% set nav_here.label = nav_settings.label %}{% endif %}
+
+<div class="app">
+  <aside class="side" id="side">
+    <div class="side-top">
+      <a class="brand" href="{{ url_for('main.overview') }}"><span class="logo">CA</span><span>certs<small>home.vinscak.net</small></span></a>
+    </div>
+    <nav class="nav" aria-label="Main">
+      {% for group, items in nav_items %}
+      <div class="nav-group">
+        {% if group %}<div class="nav-label">{{ group }}</div>{% endif %}
+        {% for it in items %}
+        <a href="{{ it.url }}" class="{{ 'on' if it.active }}"{% if it.active %} aria-current="page"{% endif %}><svg viewBox="0 0 24 24" aria-hidden="true">{{ nav_icons[it.icon]|safe }}</svg><span class="t">{{ it.label }}</span>{% if it.badge %}<b{% if it.badge_class %} class="{{ it.badge_class }}"{% endif %}>{{ it.badge }}</b>{% endif %}</a>
+        {% endfor %}
+      </div>
+      {% endfor %}
+    </nav>
+    <div class="side-foot">
+      <a href="{{ nav_settings.url }}" class="{{ 'on' if nav_settings.active }}"><svg viewBox="0 0 24 24" aria-hidden="true">{{ nav_icons[nav_settings.icon]|safe }}</svg>{{ nav_settings.label }}</a>
+      <button type="button" data-theme-toggle><svg viewBox="0 0 24 24" aria-hidden="true">{{ nav_icons.moon|safe }}</svg>Dark / light</button>
+      {% block job_status %}{% endblock %}
+    </div>
+  </aside>
+  <div class="scrim" data-nav-close></div>
+
+  <div class="main">
+    <header class="topbar">
+      <button type="button" class="icon-btn menu-btn" data-nav-toggle aria-label="Menu" aria-controls="side">☰</button>
+      <div class="crumbs">{% if nav_here.group %}{{ nav_here.group }} / {% endif %}<b>{{ nav_here.label or self.title() }}</b></div>
+    </header>
+    <main class="page">
+      {% with messages = get_flashed_messages(with_categories=true) %}
+      {% if messages %}
+      <div class="toasts" role="status">
+        {% for category, message in messages %}<div class="toast {{ category }}">{{ message }}<button type="button" class="x" aria-label="Dismiss">×</button></div>{% endfor %}
+      </div>
+      {% endif %}
+      {% endwith %}
+      {% block content %}{% endblock %}
+    </main>
+  </div>
+</div>
+</body>
+</html>
