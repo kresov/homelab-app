@@ -263,7 +263,7 @@ def _record_once(target_id, first_run, result, roots, now):
         ep.host = host
     if ep.target_id is None:
         ep.target_id = target_id
-    ep.protocol = "smtp-starttls" if port in STARTTLS_SMTP_PORTS else "tls"
+    ep.protocol = "starttls-smtp" if port in STARTTLS_SMTP_PORTS else "tls"
     if res.error:
         ep.last_error = res.error
         db.session.flush()
@@ -360,8 +360,9 @@ def scan(kind: str = "hosts", target_id: int | None = None) -> JobRun:
         for t in q.order_by(Target.id).all():
             try:
                 s = scan_target(t, utcnow())
-            except SQLAlchemyError:
+            except Exception as exc:  # noqa: BLE001 - one bad target must not stop the run
                 db.session.rollback()
+                log.warning("scanner: target %s failed: %s", t.id, type(exc).__name__)
                 total["errors"] += 1
                 continue
             for k in total:

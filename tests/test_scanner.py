@@ -332,3 +332,22 @@ def test_seed_targets_idempotent(app):
     assert Target.query.filter_by(value="10.0.100.0/23").one().enabled is True
     mail = Target.query.filter_by(value="mail.home.vinscak.net").one()
     assert mail.ports == [25, 465, 587, 993]
+
+
+def test_scan_job_continues_after_non_sql_failure(app, tls_server, local_roots, monkeypatch):
+    app.config.update(SCAN_CONNECT_TIMEOUT=0.5, SCAN_HANDSHAKE_TIMEOUT=0.7)
+    bad = _target([tls_server.port])
+    bad.value = "bad.test"
+    db.session.commit()
+    _target([tls_server.port])
+    real = scanner.scan_target
+
+    def flaky(target, now):
+        if target.value == "bad.test":
+            raise RuntimeError("boom")
+        return real(target, now)
+
+    monkeypatch.setattr(scanner, "scan_target", flaky)
+    run = scanner.scan("hosts")
+    assert run.ok is True
+    assert run.stats["errors"] == 1 and run.stats["tls"] == 1
