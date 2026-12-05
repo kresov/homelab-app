@@ -102,7 +102,7 @@ def test_same_sans_different_issuer_not_superseded(app):
 
 def test_imported_and_ca_and_issued_here_are_watched(app):
     imp = mk(*span(90, 50), cn="i", sans=(), src="import")
-    ca = mk(*span(90, 50), cn="ca", sans=(), is_ca=True)
+    ca = mk(*span(90, 50), cn="ca", sans=(), is_ca=True, src="stepca")  # scan-only CAs: see test_ca_watch.py
     here = mk(*span(90, 50), cn="h", sans=(), issued_by_app=True)
     assert st(imp).watched and st(imp).renews == "imported"
     assert st(ca).watched

@@ -2,17 +2,21 @@
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 
+from cryptography import x509
+from cryptography.hazmat.primitives import serialization
 from flask import current_app
 from sqlalchemy import select
 
+from . import BUNDLED_ROOT
 from .extensions import db
-from .models import Certificate, CertSource, Endpoint, Observation, Target
+from .models import Certificate, CertSource, Endpoint, Observation, Target, TrustRoot
 
 THRESHOLDS = (30, 14, 7, 1)
 DAY = 86400
 SERVED_WINDOW = {"hourly": timedelta(hours=3), "nightly": timedelta(hours=50)}
 DEFAULT_WINDOW = timedelta(hours=50)  # endpoint without a target
 AUTO_RENEWS = ("acme", "traefik-le")
+_DER = serialization.Encoding.DER
 
 
 def counting_thresholds(not_before: datetime, not_after: datetime) -> list[int]:
@@ -31,6 +35,53 @@ class CertState:
     untrusted: bool = False
     due: list[str] = field(default_factory=list)
     alerts: bool = False
+
+
+def _homelab_chained_ca_ids() -> set[int]:
+    """ids of CA certificates that are, or are signed (signature-verified, through any number of
+    CA certs in the inventory) by, the bundled HomeLab root or a TrustRoot row. Two bulk queries."""
+    anchors: list[x509.Certificate] = []
+    try:
+        anchors += x509.load_pem_x509_certificates(BUNDLED_ROOT.read_bytes())
+    except (OSError, ValueError):
+        pass
+    for (pem,) in db.session.execute(
+        select(Certificate.pem).join(TrustRoot, TrustRoot.certificate_id == Certificate.id)
+    ):
+        try:
+            anchors.append(x509.load_pem_x509_certificate(pem.encode()))
+        except ValueError:
+            continue
+    anchor_der = {a.public_bytes(_DER) for a in anchors}
+    pending = []
+    for cid, pem in db.session.execute(select(Certificate.id, Certificate.pem).where(Certificate.is_ca.is_(True))):
+        try:
+            pending.append((cid, x509.load_pem_x509_certificate(pem.encode())))
+        except ValueError:
+            continue
+    trusted = list(anchors)
+    ids: set[int] = set()
+    changed = True
+    while changed:
+        changed = False
+        for item in list(pending):
+            cid, cert = item
+            ok = cert.public_bytes(_DER) in anchor_der
+            if not ok:
+                for t in trusted:
+                    if t.subject == cert.issuer:
+                        try:
+                            cert.verify_directly_issued_by(t)
+                        except Exception:  # noqa: BLE001 - wrong key, bad signature, unsupported algorithm
+                            continue
+                        ok = True
+                        break
+            if ok:
+                pending.remove(item)
+                ids.add(cid)
+                trusted.append(cert)
+                changed = True
+    return ids
 
 
 def _supersede_key(c):
@@ -90,6 +141,9 @@ def annotate(certs: list[Certificate], now: datetime) -> dict[int, CertState]:
             if cur is None or (last_seen, oid) > cur[0]:
                 latest_on_endpoint[eid] = ((last_seen, oid), oid)
 
+    # CA certs found only by scanning count as watched only when they chain to the HomeLab root / a TrustRoot
+    homelab_cas = _homelab_chained_ca_ids() if any(c.is_ca and c.watched_override is None for c in certs) else set()
+
     out = {}
     for c in certs:
         st = CertState()
@@ -106,7 +160,8 @@ def annotate(certs: list[Certificate], now: datetime) -> dict[int, CertState]:
         if c.watched_override is not None:
             st.watched = c.watched_override
         else:
-            st.watched = served or "import" in srcs or c.is_ca or c.issued_by_app
+            ca_watched = c.is_ca and (bool(srcs & {"stepca", "import"}) or c.id in homelab_cas)
+            st.watched = served or "import" in srcs or ca_watched or c.issued_by_app
 
         # renews
         if c.stepca_provisioner and c.stepca_provisioner == acme:
