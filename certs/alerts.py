@@ -10,7 +10,7 @@ from flask import current_app
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
-from . import jobs, mailer
+from . import mailer
 from .extensions import db
 from .models import AlertLog, Certificate, DigestRun, Endpoint, JobRun, Observation, utcnow
 from .rules import annotate
@@ -67,6 +67,32 @@ def _ep_title(e: Endpoint) -> str:
     return f"{e.host or e.ip}:{e.port}"
 
 
+def _untrusted() -> dict[int, tuple[Endpoint, Observation]]:
+    """cert id -> (endpoint, observation) where the cert is the latest observation on a
+    non-ignored, non-baseline endpoint and is not trusted."""
+    latest = {}
+    for o in db.session.scalars(select(Observation).order_by(Observation.last_seen, Observation.id)):
+        latest[o.endpoint_id] = o
+    out = {}
+    for eid, o in latest.items():
+        if o.trusted:
+            continue
+        e = db.session.get(Endpoint, eid)
+        if e.ignored or e.baseline:
+            continue
+        out.setdefault(o.certificate_id, (e, o))
+    return out
+
+
+def _clear_recovered() -> None:
+    """Forget the untrusted alert of certs that are trusted again, so a later flip alerts again."""
+    bad = set(_untrusted())
+    for row in db.session.scalars(select(AlertLog).where(AlertLog.threshold == "untrusted")):
+        if row.certificate_id not in bad:
+            db.session.delete(row)
+    db.session.commit()
+
+
 def collect(now: datetime) -> list[DigestItem]:
     since = _since(now)
     items: list[DigestItem] = []
@@ -93,18 +119,12 @@ def collect(now: datetime) -> list[DigestItem]:
     ).all()
     new_ids = {e.id for e in new_eps}
 
-    latest = {}
-    for o in db.session.scalars(select(Observation).order_by(Observation.last_seen, Observation.id)):
-        latest[o.endpoint_id] = o
-    for eid, o in latest.items():
-        if o.trusted or o.first_seen <= since or eid in new_ids:
-            continue
-        e = db.session.get(Endpoint, eid)
-        if e.ignored or e.baseline:
-            continue
-        c = db.session.get(Certificate, o.certificate_id)
-        items.append(DigestItem("untrusted", _ep_title(e), f"{_cert_title(c)}: {o.trust_error or 'not trusted'}",
-                                _url(f"/endpoints/{e.id}"), c.id, "untrusted"))
+    bad = _untrusted()
+    for c in certs:
+        if c.id in bad and states[c.id].alerts and (c.id, "untrusted") not in logged:
+            e, o = bad[c.id]
+            items.append(DigestItem("untrusted", _ep_title(e), f"{_cert_title(c)}: {o.trust_error or 'not trusted'}",
+                                    _url(f"/endpoints/{e.id}"), c.id, "untrusted"))
 
     for e in new_eps:
         items.append(DigestItem("new-endpoint", _ep_title(e), f"first seen {e.first_seen:%Y-%m-%d %H:%M} UTC",
@@ -157,22 +177,23 @@ def maybe_send_digest(now: datetime, *, force: bool = False, dry_run: bool = Fal
     run = existing or _claim(day)
     if run is None:
         return None  # lost the race: already sent
+    _clear_recovered()
     items = collect(now)
     run.items = len(items)
+    db.session.commit()  # persist the count before sending
     if items:
         subject, text, html = render(items)
         ok, reason = mailer.send(subject, text, html, current_app.config["ALERT_TO"])
         if ok:
             run.sent = True
             for i in items:
-                if i.kind in ("threshold", "renewal-late"):
+                if i.kind in ("threshold", "renewal-late", "untrusted"):
                     _log_alert(i.certificate_id, i.threshold, now)
             if any(i.kind == "threshold" for i in items):
                 _log_all_due(items, now)
         else:
             # visible as a failed job_run (and reported in the next digest); not retried today
-            with jobs.job_run("digest") as r:
-                raise RuntimeError(f"digest mail failed: {reason}")
+            db.session.add(JobRun(kind="digest", started=now, finished=now, ok=False, message=f"digest mail failed: {reason}"[:2000]))
     db.session.commit()
     return run
 

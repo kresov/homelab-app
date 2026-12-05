@@ -5,7 +5,7 @@ import pytest
 from certs import alerts, mailer
 from certs.extensions import db
 from certs.models import AlertLog, DigestRun, Endpoint, JobRun
-from tests.test_rules import mk, observe
+from tests.test_rules import endpoint, mk, observe
 
 D1 = datetime(2026, 12, 5, 8, 0)  # 09:00 Zagreb
 D2 = D1 + timedelta(days=1)
@@ -109,6 +109,8 @@ def test_send_failure_recorded_not_retried_same_day(app, monkeypatch):
     cert(365, 5)
     monkeypatch.setattr(mailer, "send", lambda *a: (False, "refused"))
     run = alerts.maybe_send_digest(D1)
+    db.session.expire_all()
+    run = DigestRun.query.one()
     assert run.sent is False and run.items == 1
     assert AlertLog.query.count() == 0
     assert JobRun.query.filter_by(kind="digest", ok=False).one().message.endswith("refused")
@@ -120,3 +122,43 @@ def test_dry_run_writes_nothing(app, outbox):
     text = alerts.maybe_send_digest(D1, dry_run=True)
     assert "dry.example" in text
     assert DigestRun.query.count() == 0 and AlertLog.query.count() == 0 and outbox == []
+
+
+def _untrusted_setup(trusted):
+    c = cert(365, 300, cn="u.example")
+    e = endpoint()
+    e.first_seen = D1 - timedelta(days=30)  # not a new endpoint
+    return c, observe(c, e, last_seen=D1, trusted=trusted)
+
+
+def test_untrusted_reported_once(app, outbox):
+    c, ob = _untrusted_setup(False)
+    alerts.maybe_send_digest(D1)
+    assert len(outbox) == 1 and "u.example" in outbox[0][1]
+    assert AlertLog.query.filter_by(certificate_id=c.id, threshold="untrusted").count() == 1
+    alerts.maybe_send_digest(D2)
+    assert len(outbox) == 1
+
+
+def test_trusted_to_untrusted_flip_in_place_reported(app, outbox):
+    c, ob = _untrusted_setup(True)
+    alerts.maybe_send_digest(D1)
+    assert outbox == []
+    ob.trusted = False
+    db.session.commit()
+    alerts.maybe_send_digest(D2)
+    assert len(outbox) == 1 and "u.example" in outbox[0][1]
+
+
+def test_flip_back_clears_and_realerts(app, outbox):
+    c, ob = _untrusted_setup(False)
+    alerts.maybe_send_digest(D1)
+    assert len(outbox) == 1
+    ob.trusted = True
+    db.session.commit()
+    alerts.maybe_send_digest(D2)
+    assert len(outbox) == 1 and AlertLog.query.filter_by(threshold="untrusted").count() == 0
+    ob.trusted = False
+    db.session.commit()
+    alerts.maybe_send_digest(D2 + timedelta(days=1))
+    assert len(outbox) == 2
