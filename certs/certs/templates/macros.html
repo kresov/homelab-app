@@ -1,0 +1,25 @@
+{% macro health_chip(label, st) -%}
+  {%- if st.health in ('expired', 'revoked', '7d', 'renewal-late') -%}<span class="chip due">{{ label }}</span>
+  {%- elif st.health == '30d' or st.untrusted -%}<span class="chip warn">{{ label }}</span>
+  {%- else -%}<span class="chip books">{{ label }}</span>{%- endif -%}
+  {%- if st.untrusted and label != 'untrusted' %} <span class="chip warn">untrusted</span>{% endif -%}
+{%- endmacro %}
+
+{% macro row_class(st) -%}
+  {%- if st.health in ('expired', '7d', 'renewal-late') %}is-overdue{% elif st.health == '30d' or st.untrusted %}is-review{% endif -%}
+{%- endmacro %}
+
+{% macro source_badges(c, letters) -%}
+  {%- for s in c.sources|sort(attribute='source') %}<span class="src" title="{{ s.source }}">{{ letters.get(s.source, '?') }}</span>{% endfor -%}
+{%- endmacro %}
+
+{% macro renews_chip(st, labels) -%}
+  {%- if st.renews in ('acme', 'traefik-le') -%}<span class="chip books">{{ 'ACME' if st.renews == 'acme' else 'Traefik LE' }}</span>
+  {%- elif st.renews == 'issued-here' -%}<span class="chip">issued here</span>
+  {%- elif st.renews == 'imported' -%}<span class="chip">imported</span>
+  {%- else -%}<span class="chip">unknown</span>{%- endif -%}
+{%- endmacro %}
+
+{% macro bar_row(label, count, pct, color='') -%}
+  <div class="bar-row"><span>{{ caller() if caller else label }}</span><span class="num">{{ count }}</span><i style="--w:{{ pct }}%{% if color %};background:var({{ color }}){% endif %}"></i></div>
+{%- endmacro %}

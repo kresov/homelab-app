@@ -1,0 +1,63 @@
+{% extends "base.html" %}
+{% block title %}Discovery{% endblock %}
+{% block content %}
+<div class="page-head"><h1>Discovery</h1><p class="lede">What the scanner looks at. Hosts run hourly, networks nightly.</p></div>
+<div class="banner warn">The DMZ (10.0.200.0/24) is only reachable once the gw-3600 rule for the scanner exists; until then a sweep of it finds nothing.</div>
+{% if errors %}<div class="banner error">{% for m in errors %}{{ m }}{% if not loop.last %}<br>{% endif %}{% endfor %}</div>{% endif %}
+
+<div class="table-scroll">
+<table class="list">
+  <thead><tr><th>Kind</th><th>Value</th><th>Ports</th><th>Schedule</th><th>Enabled</th><th>Last run</th><th></th></tr></thead>
+  <tbody>
+  {% for t in targets %}
+    <tr>
+      <td>{{ t.kind }}</td>
+      <td><span class="strong">{{ t.value }}</span>{% if t.sni %}<small class="sub">SNI {{ t.sni }}</small>{% endif %}{% if t.note %}<small class="sub">{{ t.note }}</small>{% endif %}</td>
+      <td>{{ t.ports|join(', ') if t.ports else 'default' }}</td>
+      <td>{{ t.schedule }}</td>
+      <td>{{ 'yes' if t.enabled else 'no' }}</td>
+      <td>{% if last.get(t.id) %}{{ last[t.id]|local }}{% else %}<span class="muted">never</span>{% endif %}</td>
+      <td style="white-space:nowrap">
+        <form method="post" action="{{ url_for('manage.target_scan', tid=t.id) }}" class="inline-form"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn small" type="submit">Scan now</button></form>
+        <a class="btn small ghost" href="{{ url_for('manage.discovery', edit=t.id) }}#target-form" data-edit>Edit</a>
+        <form method="post" action="{{ url_for('manage.target_delete', tid=t.id) }}" class="inline-form" onsubmit="return confirm('Delete this target?')"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn small danger" type="submit">Delete</button></form>
+      </td>
+    </tr>
+  {% else %}
+    <tr><td colspan="7" class="muted">No targets yet.</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+
+{% set edit_t = (targets|selectattr('id', 'equalto', request.args.get('edit', 0, type=int))|list|first) if not form else none %}
+<section class="card form" id="target-form" style="margin-top:16px">
+  <div class="card-head"><h2>{{ 'Edit target' if (form.id or edit_t) else 'Add target' }}</h2></div>
+  <form method="post" action="{{ url_for('manage.target_save') }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    {% if form.id or edit_t %}<input type="hidden" name="id" value="{{ form.id or edit_t.id }}">{% endif %}
+    <div class="fields">
+      <label>Kind<select name="kind">{% for k in ('host', 'cidr') %}<option value="{{ k }}" {{ 'selected' if (form.kind or (edit_t.kind if edit_t)) == k }}>{{ k }}</option>{% endfor %}</select></label>
+      <label>Value<input name="value" value="{{ form.value or (edit_t.value if edit_t) or '' }}" placeholder="10.0.100.0/24 or host.example" required></label>
+      <label>Ports<input name="ports" value="{{ form.ports if form else ((edit_t.ports|join(', ')) if edit_t and edit_t.ports else '') }}" placeholder="blank = default"></label>
+      <label>SNI<input name="sni" value="{{ form.sni or (edit_t.sni if edit_t) or '' }}"></label>
+      <label>Schedule<select name="schedule"><option value="" {{ 'selected' if not (form.schedule or (edit_t.schedule if edit_t)) }}>default (host hourly, network nightly)</option>{% for k in ('hourly', 'nightly') %}<option {{ 'selected' if (form.schedule or (edit_t.schedule if edit_t)) == k }}>{{ k }}</option>{% endfor %}</select></label>
+    </div>
+    <label>Note<input name="note" value="{{ form.note or (edit_t.note if edit_t) or '' }}"></label>
+    <label class="check"><input type="checkbox" name="enabled" {{ 'checked' if (form.enabled if form else (edit_t.enabled if edit_t else true)) }}> Enabled</label>
+    <p class="hint">Default ports: {{ default_ports|join(', ') }}. A network can be at most a /22.</p>
+    <div class="form-actions"><button class="btn primary" type="submit">Save target</button>{% if form.id or edit_t %}<a class="btn ghost" href="{{ url_for('manage.discovery') }}">Cancel</a>{% endif %}</div>
+  </form>
+</section>
+
+<h2 style="margin-top:20px">Recent runs</h2>
+{% if runs %}
+<table class="list">
+  <thead><tr><th>Run</th><th>Started</th><th>Result</th><th>Details</th></tr></thead>
+  <tbody>{% for r in runs %}
+    <tr><td>{{ r.kind }}</td><td>{{ r.started|local }}</td>
+    <td>{% if r.ok is none %}<span class="chip">running</span>{% elif r.ok %}<span class="chip books">ok</span>{% else %}<span class="chip due">failed</span>{% endif %}</td>
+    <td><small class="sub">{{ r.message or (r.stats|tojson if r.stats else '') }}</small></td></tr>{% endfor %}</tbody>
+</table>
+{% else %}<div class="empty small">No scan has run yet.</div>{% endif %}
+{% endblock %}

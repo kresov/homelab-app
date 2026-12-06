@@ -1,0 +1,8 @@
+<!doctype html><html><body style="font-family:Arial,sans-serif;color:#141414">
+<h2 style="margin:0 0 12px">certs: {{ items|length }} item{{ "" if items|length == 1 else "s" }} need attention</h2>
+{% for kind, label, group in groups %}
+<h3 style="margin:18px 0 6px">{{ label }}</h3>
+<ul>{% for i in group %}<li><a href="{{ i.url }}">{{ i.title }}</a>: {{ i.detail }}</li>{% endfor %}</ul>
+{% endfor %}
+<p style="color:#666"><a href="{{ site_url }}">{{ site_url }}</a></p>
+</body></html>

@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% block title %}Settings{% endblock %}
+{% block content %}
+<div class="page-head"><h1>Settings</h1><p class="lede">Read-only in v1. Values come from the stack's environment.</p></div>
+<div class="settings">
+<section class="card"><div class="card-head"><h2>Alerts</h2></div>
+  <dl class="kv">
+    <dt>Recipient</dt><dd>{{ cfg.ALERT_TO }}</dd>
+    <dt>Sender</dt><dd>{{ cfg.MAIL_FROM }}</dd>
+    <dt>Mail relay</dt><dd>{{ (cfg.SMTP_HOST ~ ':' ~ cfg.SMTP_PORT) if cfg.SMTP_HOST else 'not set (mail is logged, not sent)' }}</dd>
+    <dt>Thresholds</dt><dd>{{ thresholds|join(', ') }} days, and expired</dd>
+    <dt>Rule</dt><dd>A threshold only counts when it is less than a third of the certificate's lifetime, so a 90-day certificate is not warned about at 30 days twice over.</dd>
+    <dt>Digest</dt><dd>Once a day, at the first check at or after {{ '%02d:00' % cfg.DIGEST_HOUR }} local time; nothing is sent when there is nothing to report.</dd>
+  </dl>
+</section>
+<section class="card"><div class="card-head"><h2>Scanner</h2></div>
+  <dl class="kv">
+    <dt>Ports</dt><dd>{{ ports|join(', ') }}</dd>
+    <dt>STARTTLS</dt><dd>{{ starttls|join(', ') }}</dd>
+    <dt>Timeouts</dt><dd>connect {{ cfg.SCAN_CONNECT_TIMEOUT }} s, handshake {{ cfg.SCAN_HANDSHAKE_TIMEOUT }} s</dd>
+    <dt>Concurrency</dt><dd>{{ cfg.SCAN_CONCURRENCY }} connections</dd>
+  </dl>
+</section>
+<section class="card"><div class="card-head"><h2>step-ca</h2></div>
+  <dl class="kv">
+    <dt>URL</dt><dd>{{ cfg.STEPCA_URL }}</dd>
+    <dt>Provisioner</dt><dd>{{ cfg.STEPCA_PROVISIONER }}</dd>
+    <dt>ACME provisioner</dt><dd>{{ cfg.STEPCA_ACME_PROVISIONER }}</dd>
+    <dt>Root SHA-256</dt><dd class="mono" style="word-break:break-all">{{ fingerprint or 'root file not readable' }}</dd>
+  </dl>
+</section>
+<section class="card"><div class="card-head"><h2>Trusted roots</h2></div>
+  <p class="hint">The step-ca root and the public web roots are always trusted. Roots added through Import:</p>
+  {% for r in roots %}<p><a href="{{ url_for('inventory.certificate', cid=r.id) }}">{{ r.common_name or r.subject_dn }}</a></p>
+  {% else %}<div class="empty small">None added.</div>{% endfor %}
+</section>
+</div>
+{% endblock %}

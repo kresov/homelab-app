@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block title %}Certificate issued{% endblock %}
+{% block content %}
+<div class="page-head row"><div><h1>Certificate issued</h1><p class="lede">{{ c.common_name or c.sha256[:12] }} · serial {{ c.serial_hex }} · valid until {{ c.not_after|local('%d.%m.%Y') }}</p></div><a class="btn" href="{{ url_for('inventory.certificate', cid=c.id) }}">Open certificate →</a></div>
+<div class="banner error"><b>Download it now.</b> The private key exists only in this page. If you leave or refresh, it's gone and you'll have to issue a new certificate.</div>
+<div class="editor">
+  <section class="card">
+    <div class="card-head"><h2>Your files</h2></div>
+    <div class="mini-row"><span><span class="strong">{{ file.name }}</span><small class="sub">{% if password %}certificate + key + chain{% if file.legacy %} · legacy SHA1-3DES{% endif %}{% else %}certificate, chain and unencrypted private key{% endif %}</small></span><span class="num"><a class="btn primary small" download="{{ file.name }}" href="data:{{ file.mime }};base64,{{ file.data }}">Download</a></span></div>
+    {% if password %}
+    <div class="mini-row"><span><span class="strong">.p12 password</span><small class="sub">shown once, not stored anywhere</small></span><span class="num"><span class="pw" id="pw">{{ password }}</span> <button class="btn small" type="button" onclick="navigator.clipboard && navigator.clipboard.writeText(document.getElementById('pw').textContent)">Copy</button></span></div>
+    {% endif %}
+    <div class="mini-row"><span><span class="strong">Public certificate and chain</span><small class="sub">also on the certificate page later</small></span><span class="num"><a class="btn small" href="{{ url_for('inventory.download', cid=c.id, what='cert') }}">Certificate</a> <a class="btn small" href="{{ url_for('inventory.download', cid=c.id, what='chain') }}">Chain</a></span></div>
+  </section>
+  <section class="card">
+    <div class="card-head"><h2>Logged</h2><a href="{{ url_for('manage.activity') }}">Activity →</a></div>
+    <dl class="kv">
+      <dt>Action</dt><dd><span class="chip books">issue</span> generated key · {{ 'PKCS#12' if password else 'PEM' }} · {{ key_type }}</dd>
+    </dl>
+  </section>
+</div>
+{% endblock %}

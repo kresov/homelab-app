@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block title %}Activity{% endblock %}
+{% block content %}
+<div class="page-head"><h1>Activity</h1><p class="lede">Everything that changed something, newest first (last 200).</p></div>
+<form class="filters" method="get" action="{{ url_for('manage.activity') }}">
+  <select name="action" aria-label="Action"><option value="">Action: any</option>{% for a in actions %}<option value="{{ a }}" {{ 'selected' if a == action }}>{{ a }}</option>{% endfor %}</select>
+  <button class="btn small" type="submit">Apply</button>
+</form>
+{% if events %}
+<div class="table-scroll">
+<table class="list">
+  <thead><tr><th>Time</th><th>Action</th><th>Certificate</th><th>Detail</th><th class="muted" title="Every request arrives from the proxy until TODO #44">Client IP</th></tr></thead>
+  <tbody>{% for ev in events %}
+    <tr><td>{{ ev.time|local }}</td><td><span class="chip">{{ ev.action }}</span></td>
+    <td>{% if ev.certificate_id %}<a href="{{ url_for('inventory.certificate', cid=ev.certificate_id) }}">#{{ ev.certificate_id }}</a>{% else %}<span class="muted">—</span>{% endif %}</td>
+    <td><small class="sub">{{ ev.detail|tojson if ev.detail else '' }}</small></td>
+    <td class="muted">{{ ev.client_ip or '—' }}</td></tr>{% endfor %}</tbody>
+</table>
+</div>
+{% else %}<div class="empty">No activity yet.</div>{% endif %}
+<p class="small muted">Client IP is greyed out: no real IPs until TODO #44.</p>
+{% endblock %}

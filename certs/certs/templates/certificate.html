@@ -1,0 +1,114 @@
+{% extends "base.html" %}
+{% from "macros.html" import health_chip, source_badges, renews_chip %}
+{% block title %}{{ c.common_name or 'Certificate' }}{% endblock %}
+{% block content %}
+{% macro fp(x) %}<span class="mono">{{ x }}</span>{% endmacro %}
+<div class="page-head row">
+  <div>
+    <h1>{{ c.common_name or c.subject_dn }}</h1>
+    <p class="lede">{{ health_chip(label, st) }}
+      {% if st.health not in ('expired', 'revoked') %} · {{ st.days_left }} days left{% endif %}
+      · {{ issuer }}{% if st.superseded %} · superseded by a newer certificate{% endif %}</p>
+  </div>
+  <div class="head-actions">
+    <form method="post" action="{{ url_for('inventory.toggle_watch', cid=c.id) }}" class="inline-form"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn" type="submit">{{ 'Stop watching' if st.watched else 'Watch' }}</button></form>
+    <a class="btn" href="{{ url_for('inventory.download', cid=c.id, what='cert') }}">Download</a>
+    {% if c.issued_by_app and not c.revoked_at %}
+    <form method="post" action="{{ url_for('issue.revoke', cid=c.id) }}" class="inline-form" style="display:flex;gap:6px" onsubmit="return confirm('Revoke this certificate? This cannot be undone.')">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <select name="reason_code" aria-label="Revocation reason"><option value="0">unspecified</option><option value="1">key compromise</option><option value="3">affiliation changed</option><option value="4">superseded</option><option value="5">cessation of operation</option></select>
+      <button class="btn" type="submit">Revoke</button>
+    </form>
+    {% endif %}
+  </div>
+</div>
+
+{% if c.issued_by_app and not c.revoked_at %}<p class="hint">Revoking blocks renewal in step-ca. It publishes no CRL or OCSP here, so a revoked certificate keeps working until it expires.</p>{% endif %}
+<div class="tabs">
+  {% for slug, name in tabs %}<a href="{{ url_for('inventory.certificate', cid=c.id, tab=slug) }}" class="{{ 'on' if slug == tab }}">{{ name }}</a>{% endfor %}
+</div>
+
+{% if tab == 'overview' %}
+<section class="card">
+  <dl class="kv">
+    <dt>Subject</dt><dd>{{ c.subject_dn }}</dd>
+    <dt>Names (SAN)</dt><dd>{% for s in c.sans or [] %}{{ s }}{{ ', ' if not loop.last }}{% else %}<span class="muted">none</span>{% endfor %}</dd>
+    <dt>Issuer</dt><dd>{{ c.issuer_dn }}</dd>
+    <dt>Serial</dt><dd>{{ fp(c.serial_hex) }}</dd>
+    <dt>Valid from</dt><dd>{{ c.not_before|local }}</dd>
+    <dt>Valid until</dt><dd>{{ c.not_after|local }}</dd>
+    <dt>Key</dt><dd>{{ c.key_type }}{% if weak %} <span class="chip warn">weak</span>{% endif %}</dd>
+    <dt>Signature</dt><dd>{{ c.sig_alg }}</dd>
+    <dt>Extended key usage</dt><dd>{{ c.eku|join(', ') if c.eku else '—' }}</dd>
+    <dt>Subject key ID</dt><dd>{{ fp(c.ski or '—') }}</dd>
+    <dt>Authority key ID</dt><dd>{{ fp(c.aki or '—') }}</dd>
+    <dt>SHA-256</dt><dd>{{ fp(c.sha256) }}</dd>
+    <dt>Provisioner</dt><dd>{{ c.stepca_provisioner or '—' }}</dd>
+    <dt>Sources</dt><dd>{{ source_badges(c, {'stepca': 'S', 'scan': 'N', 'import': 'I'}) }} {% for s in c.sources|sort(attribute='source') %}{{ s.source }}{{ ', ' if not loop.last }}{% endfor %}</dd>
+    <dt>Renews</dt><dd>{{ renews_labels[st.renews] }}</dd>
+    <dt>Watched</dt><dd>{{ 'yes' if st.watched else 'no' }}{% if c.watched_override is not none %} (set by hand){% endif %}</dd>
+    {% if c.revoked_at %}<dt>Revoked</dt><dd>{{ c.revoked_at|local }}{% if c.revoked_reason %} · {{ c.revoked_reason }}{% endif %}</dd>{% endif %}
+    <dt>Served on</dt><dd>{{ where|join(', ') if where else '—' }}</dd>
+    <dt>First / last seen</dt><dd>{{ c.first_seen|local }} / {{ c.last_seen|local }}</dd>
+  </dl>
+</section>
+
+{% elif tab == 'installations' %}
+{% if observations %}
+<table class="list">
+  <thead><tr><th>Endpoint</th><th>Trust</th><th>Now</th><th>First seen</th><th>Last seen</th><th></th></tr></thead>
+  <tbody>
+  {% for o, e in observations %}
+    <tr>
+      <td><a class="strong" href="{{ url_for('manage.endpoint', eid=e.id) }}">{{ e.host or e.ip }}:{{ e.port }}</a>{% if e.sni %}<small class="sub">SNI {{ e.sni }}</small>{% endif %}{% if e.ignored %}<small class="sub">ignored</small>{% endif %}</td>
+      <td>{% if o.trusted %}<span class="chip books">trusted</span>{% else %}<span class="chip warn">untrusted</span>{% endif %}{% if o.trust_error %}<small class="sub">{{ o.trust_error }}</small>{% endif %}</td>
+      <td>{{ 'served now' if o.id in current else 'replaced' }}</td>
+      <td>{{ o.first_seen|local }}</td><td>{{ o.last_seen|local }}</td>
+      <td>{% include "_ignore_form.html" %}</td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% else %}<div class="empty">No endpoint has been seen serving this certificate.</div>{% endif %}
+
+{% elif tab == 'chain' %}
+<div class="grid2">
+<section class="card">
+  <div class="card-head"><h2>As served</h2></div>
+  {% for o, e, chain in served %}
+    <p class="strong">{{ e.host or e.ip }}:{{ e.port }}</p>
+    <ol>{% for x in chain %}<li>{% if x is string %}<span class="mono">{{ x[:16] }}…</span> <span class="muted">not in inventory</span>{% else %}<a href="{{ url_for('inventory.certificate', cid=x.id) }}">{{ x.common_name or x.subject_dn }}</a>{% endif %}</li>{% else %}<li class="muted">chain not recorded</li>{% endfor %}</ol>
+  {% else %}<div class="empty small">Never seen on an endpoint.</div>{% endfor %}
+</section>
+<section class="card">
+  <div class="card-head"><h2>Built to a root</h2><a href="{{ url_for('inventory.download', cid=c.id, what='chain') }}">Download chain</a></div>
+  <ol>
+    <li>{{ c.common_name or c.subject_dn }}</li>
+    {% for x in built %}<li><a href="{{ url_for('inventory.certificate', cid=x.id) }}">{{ x.common_name or x.subject_dn }}</a>{% if x.issuer_dn == x.subject_dn %} <span class="chip">root</span>{% endif %}</li>{% endfor %}
+  </ol>
+  {% if not built and c.issuer_dn != c.subject_dn %}<p class="muted">The issuer is not in the inventory.</p>{% endif %}
+</section>
+</div>
+
+{% elif tab == 'history' %}
+<div class="grid2">
+<section class="card">
+  <div class="card-head"><h2>Seen</h2></div>
+  <dl class="kv"><dt>First seen</dt><dd>{{ c.first_seen|local }}</dd><dt>Last seen</dt><dd>{{ c.last_seen|local }}</dd></dl>
+  {% for o, e in observations %}<p class="small">{{ e.host or e.ip }}:{{ e.port }} · {{ o.first_seen|local }} → {{ o.last_seen|local }}</p>{% endfor %}
+  <div class="card-head"><h2>Alerts sent</h2></div>
+  {% for a in alerts %}<p class="small">{{ a.sent_on|local }} · {{ a.threshold }}</p>{% else %}<p class="muted small">None.</p>{% endfor %}
+</section>
+<section class="card">
+  <div class="card-head"><h2>Audit</h2></div>
+  {% for ev in events %}<p class="small">{{ ev.time|local }} · <b>{{ ev.action }}</b>{% if ev.client_ip %} · {{ ev.client_ip }}{% endif %}</p>{% else %}<p class="muted small">No recorded actions.</p>{% endfor %}
+</section>
+</div>
+
+{% elif tab == 'pem' %}
+<section class="card">
+  <div class="card-head"><h2>PEM</h2><span><a href="{{ url_for('inventory.download', cid=c.id, what='cert') }}">Download certificate</a> · <a href="{{ url_for('inventory.download', cid=c.id, what='chain') }}">certificate + chain</a></span></div>
+  <textarea class="mono" rows="18" readonly style="width:100%">{{ c.pem }}</textarea>
+</section>
+{% endif %}
+{% endblock %}

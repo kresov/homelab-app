@@ -1,0 +1,7 @@
+certs: {{ items|length }} item{{ "" if items|length == 1 else "s" }} need attention
+{% for kind, label, group in groups %}
+{{ label }}
+{% for i in group %}- {{ i.title }}: {{ i.detail }}
+  {{ i.url }}
+{% endfor %}{% endfor %}
+{{ site_url }}

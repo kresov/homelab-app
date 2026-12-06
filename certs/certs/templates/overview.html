@@ -1,0 +1,84 @@
+{% extends "base.html" %}
+{% from "macros.html" import health_chip, bar_row %}
+{% block title %}Overview{% endblock %}
+{% block content %}
+{% set t = o.tiles %}
+<div class="page-head row">
+  <div><h1>Overview</h1><p class="lede">Every certificate in the homelab, and what needs you.</p></div>
+  <div class="head-actions">
+    <form method="post" action="{{ url_for('inventory.sync_now') }}" class="inline-form"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn" type="submit">Sync now</button></form>
+    <a class="btn primary" href="{% for g_, items in nav_items %}{% for it in items %}{% if it.label == 'Issue' %}{{ it.url }}{% endif %}{% endfor %}{% endfor %}">Issue certificate</a>
+  </div>
+</div>
+
+{% if not stepca %}
+<div class="empty small" role="status">step-ca not synced yet. Press <b>Sync now</b> once the worker and the step-ca database role are set up.</div>
+{% elif stepca.ok is false %}
+<div class="empty small" role="status">The last step-ca sync failed ({{ stepca.started|local }}): {{ stepca.message or 'no message' }}</div>
+{% endif %}
+
+<div class="kpis five">
+  <a class="kpi" href="{{ url_for('inventory.certificates', view='watched') }}"><span class="label">Watched certificates</span><span class="value">{{ t.watched }}</span><span class="meta">of {{ t.known }} known · view: All watched</span></a>
+  <a class="kpi" href="{{ url_for('inventory.certificates', view='watched') }}"><span class="label">Healthy</span><span class="value" style="color:var(--ok)">{{ t.healthy }}</span><span class="meta">more than 30 days left</span></a>
+  <a class="kpi {{ 'is-warn' if t.expiring }}" href="{{ url_for('inventory.certificates', view='expiring-30') }}"><span class="label">Expiring soon</span><span class="value">{{ t.expiring }}</span><span class="meta">next 30 days · {{ t.expiring_7 }} within 7</span></a>
+  <a class="kpi {{ 'is-due' if t.expired or t.revoked }}" href="{{ url_for('inventory.certificates', view='expired' if t.expired or not t.revoked else 'revoked') }}"><span class="label">Expired &amp; revoked</span><span class="value">{{ t.expired }} · {{ t.revoked }}</span><span class="meta">expired · revoked</span></a>
+  <a class="kpi {{ 'is-warn' if t.untrusted }}" href="{{ url_for('inventory.certificates', view='untrusted') }}"><span class="label">Served untrusted</span><span class="value">{{ t.untrusted }}</span><span class="meta">of {{ t.endpoints }} endpoints · {{ t.ignored }} ignored</span></a>
+</div>
+
+<div class="grid2 wide-left">
+  <section class="card">
+    <div class="card-head"><h2>Expiration timeline</h2><span class="muted">next 13 weeks · watched</span></div>
+    <div class="months">
+      {% for w in o.timeline %}
+      <a class="wk-row" href="{{ url_for('inventory.certificates', view='watched', week=w.week_start.date().isoformat()) if w.count else '#' }}"><span class="mname">{{ w.week_start.strftime('%b') }} {{ w.week_start.day }}</span><span class="mbar">{% if w.count %}<i class="{{ w.worst }}" style="--w:{{ w.pct }}%"></i>{% endif %}</span><span class="amt">{{ w.count or '—' }}</span></a>
+      {% endfor %}
+    </div>
+    <p class="legend"><i class="e"></i> ≤ 7 days <i class="w"></i> ≤ 30 days <i class="o"></i> later · a week opens the list for that week</p>
+  </section>
+
+  <section class="card">
+    <div class="card-head"><h2>Needs attention</h2><a href="{{ url_for('inventory.certificates', view='expiring-30') }}">All →</a></div>
+    {% for a in o.attention %}
+    {% if a.endpoint %}{% set e = a.endpoint %}
+    <div class="mini-row"><span><span class="strong">{{ e.host or e.ip }}:{{ e.port }}</span>{% if e.sni %} <small class="sub">SNI {{ e.sni }}</small>{% endif %}<small class="sub"><a href="{{ url_for('inventory.certificate', cid=a.cert.id) }}">{{ a.cert.common_name or a.cert.subject_dn }}</a> · {{ a.sub }}</small></span><span class="num"><span class="chip warn">untrusted</span> {% with next='/' %}{% include "_ignore_form.html" %}{% endwith %}</span></div>
+    {% else %}
+    <a class="mini-row" href="{{ url_for('inventory.certificate', cid=a.cert.id) }}"><span><span class="strong">{{ a.cert.common_name or a.cert.subject_dn }}</span><small class="sub">{{ a.sub }}</small></span><span class="num">{{ health_chip(a.label, a.state) }}</span></a>
+    {% endif %}
+    {% else %}
+    <div class="empty small">Nothing needs attention.</div>
+    {% endfor %}
+  </section>
+</div>
+
+<div class="grid3">
+  <section class="card">
+    <div class="card-head"><h2>By issuing CA</h2></div>
+    {% for b in o.by_issuer %}
+    {% call bar_row(b.label, b.count, b.pct, '--warn' if b.selfsigned else ('--accent' if loop.first else '')) %}{{ b.label }}{% if b.root %} <span class="chip">trusted root</span>{% endif %}{% endcall %}
+    {% else %}<div class="empty small">No watched certificates yet.</div>{% endfor %}
+  </section>
+  <section class="card">
+    <div class="card-head"><h2>By how it renews</h2></div>
+    {% for b in o.by_renews %}
+    {{ bar_row(b.label, b.count, b.pct, '--ok' if b.tone == 'ok' else ('--warn' if b.tone == 'warn' else '')) }}
+    {% else %}<div class="empty small">No watched certificates yet.</div>{% endfor %}
+  </section>
+  <section class="card">
+    <div class="card-head"><h2>By algorithm</h2></div>
+    {% for b in o.by_algorithm %}
+    {% call bar_row(b.label, b.count, b.pct, '--warn' if b.weak else ('--accent' if loop.first else '')) %}{% if b.weak %}<span style="color:var(--warn)">⚠ {{ b.label }}</span>{% else %}{{ b.label }}{% endif %}{% endcall %}
+    {% else %}<div class="empty small">No watched certificates yet.</div>{% endfor %}
+  </section>
+</div>
+
+<div class="pulse" style="margin-top:16px">
+  {% for kind, name in job_kinds %}
+  {% set r = o.jobs[kind] %}
+  {% if kind == 'digest' %}
+  <a class="{{ 'is-warn' if r and not r.ok }}" href="{{ url_for('inventory.certificates') }}"><span class="label"><span class="dot {{ 'warn' if r and not r.ok else '' }}" style="display:inline-block;margin-right:6px"></span>{{ name }}</span><span class="value small">{{ r.text if r else 'never run' }}</span></a>
+  {% else %}
+  <a class="{{ 'is-warn' if r and r.ok is false }}" href="{{ url_for('inventory.certificates') }}"><span class="label"><span class="dot {{ 'warn' if r and r.ok is false else '' }}" style="display:inline-block;margin-right:6px"></span>{{ name }}</span><span class="value small">{% if not r %}never run{% elif r.ok is false %}failed {{ r.started|local('%d.%m. %H:%M') }}{% else %}{{ r.started|local('%H:%M') }}{% if r.stats %}{% set n = r.stats.get('items') or r.stats.get('certs') or r.stats.get('count') %}{% if n is not none %} · {{ n }}{% endif %}{% endif %}{% endif %}</span></a>
+  {% endif %}
+  {% endfor %}
+</div>
+{% endblock %}
