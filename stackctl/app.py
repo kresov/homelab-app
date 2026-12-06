@@ -961,6 +961,21 @@ app.add_url_rule("/api/nodes/<cluster>", "api_nodes", cached_route("nodes", TTL_
 app.add_url_rule("/api/usage/<cluster>", "api_usage", cached_route("usage", TTL_USAGE, compute_usage))
 
 
+@app.before_request
+def same_origin_json_only():
+    """Actions must be JSON from this site's own page. A cross-site form or
+    no-cors fetch can't send application/json without a CORS preflight,
+    which stackctl never answers."""
+    if request.method != "POST" or not request.path.startswith("/api/"):
+        return None
+    origin = request.headers.get("Origin")
+    if origin and urlsplit(origin).netloc != request.host:
+        return jsonify({"ok": False, "output": "cross-origin request refused"}), 403
+    if not request.is_json:
+        return jsonify({"ok": False, "output": "JSON body required"}), 415
+    return None
+
+
 @app.after_request
 def invalidate_after_action(response):
     # Every POST is an action (scale/restart/deploy/stack stop+start/remove)

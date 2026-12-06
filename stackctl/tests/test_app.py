@@ -96,3 +96,18 @@ def test_menu_survives_exception_in_a_cluster(client, monkeypatch):
     r = client.get("/api/menu")
     assert r.status_code == 200
     assert {"label": "dmz unreachable", "value": "!", "level": "warn"} in r.json["summary"]
+
+
+def test_same_origin_json_post_passes_guard(client):
+    r = client.post("/api/scale", json={"cluster": "nope"}, headers={"Origin": "http://localhost"})
+    assert r.status_code == 400 and r.get_json()["output"] == "unknown cluster"
+
+
+def test_form_post_refused(client):
+    r = client.post("/api/scale", data={"cluster": "internal", "service": "x", "replicas": "0"})
+    assert r.status_code == 415
+
+
+def test_cross_origin_post_refused(client):
+    r = client.post("/api/remove", json={"cluster": "internal"}, headers={"Origin": "https://evil.example"})
+    assert r.status_code == 403
