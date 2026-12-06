@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% block title %}Not in docs yet{% endblock %}
+{% block content %}
+<div class="page-head"><div><h1>Not in docs yet</h1><p class="lede">Reservations made here. Paste each row into the matching table in <code>Homelab/Infrastructure/assets.md</code> (keep the rows in last-octet order). On the next sync the app sees the same address and name, and merges its reservation into the doc row.</p></div></div>
+{% for vid, items in groups %}
+<section class="card">
+  <div class="card-head"><h2>{% if vid is not none %}VLAN {{ vid }}{% if vlans.get(vid) %} — {{ vlans[vid].name }}{% endif %}{% else %}Outside the VLAN tables{% endif %}</h2><span class="muted">{{ items|length }}</span></div>
+  <table class="list compact"><thead><tr><th>Address</th><th>Row for assets.md</th></tr></thead><tbody>
+  {% for it in items %}<tr><td><a class="strong" href="{{ url_for('ipam.address', aid=it.obj.id) }}">{{ it.obj.host }}</a></td><td><code class="mono small">{{ it.row }}</code></td></tr>{% endfor %}
+  </tbody></table>
+</section>
+{% endfor %}
+{% if loose %}
+<section class="card">
+  <div class="card-head"><h2>Devices and VMs without an address</h2></div>
+  <table class="list compact"><tbody>{% for it in loose %}<tr><td><a href="{{ obj_url(it.obj) }}">{{ it.obj.name }}</a></td><td><code class="mono small">{{ it.row }}</code></td></tr>{% endfor %}</tbody></table>
+</section>
+{% endif %}
+{% if not groups and not loose %}<div class="empty">Nothing: the app and assets.md agree.</div>{% endif %}
+{% endblock %}

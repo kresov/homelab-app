@@ -4,7 +4,7 @@ from flask import Blueprint, render_template, request, url_for
 from .. import addrstate, collect_proxmox, queries
 from ..listing import Column, Filter, ListSpec, chip, link, render
 from ..models import Cluster, Device, VirtualMachine
-from .common import changes_of, edit_actions, get_or_404, tags_of
+from .common import changes_of, edit_actions, get_or_404, maybe_url, tags_of
 
 bp = Blueprint("inventory", __name__)
 SOURCE_OPTS = [("docs", "from docs"), ("app", "app")]
@@ -25,8 +25,9 @@ def _interface_section(o) -> dict:
         addrs = i.addresses or [None]
         for a in addrs:
             st = infos.get(a.host).state if a and a.host in infos else None
+            edit = maybe_url("manage.edit", otype="interface", oid=i.id)
             rows.append([
-                i.name, f"{i.vlan.vid} {i.vlan.name}" if i.vlan else None, i.mac,
+                link(i.name, edit) if edit else i.name, f"{i.vlan.vid} {i.vlan.name}" if i.vlan else None, i.mac,
                 link(a.address, url_for("ipam.address", aid=a.id)) if a else None,
                 chip(st, {"conflict": "due", "stale": "warn", "documented": "books"}.get(st, "")) if st else None,
                 (chip("from docs", "books") if i.source == "docs" else chip("app")),
