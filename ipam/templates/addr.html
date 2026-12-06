@@ -1,0 +1,6 @@
+{% extends "base.html" %}
+{% block title %}{{ i.host }}{% endblock %}
+{% block content %}
+<div class="page-head"><div><h1>{{ i.host }}</h1><p class="lede">Everything known about this address: claims, discovery and triage.</p></div></div>
+<section class="card" style="max-width:720px">{% include "_addr_card.html" %}</section>
+{% endblock %}

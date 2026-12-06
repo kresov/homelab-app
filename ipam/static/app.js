@@ -20,11 +20,12 @@
   $$("[data-nav-close]").forEach((b) => b.addEventListener("click", () => document.body.classList.remove("nav-open")));
   document.addEventListener("keydown", (ev) => { if (ev.key === "Escape") document.body.classList.remove("nav-open"); });
 
-  // inventory: the Columns picker hides table columns, remembered per browser
+  // lists: the Columns picker hides table columns, remembered per browser and per list
   const colBox = document.querySelector("[data-columns]");
   if (colBox) {
+    const key = "ipam-hidden-columns:" + (colBox.dataset.columnsKey || location.pathname);
     let hidden = [];
-    try { hidden = JSON.parse(localStorage.getItem("ipam-hidden-columns") || "[]"); } catch (e) { hidden = []; }
+    try { hidden = JSON.parse(localStorage.getItem(key) || "[]"); } catch (e) { hidden = []; }
     const apply = () => {
       $$("[data-col]").forEach((el) => el.toggleAttribute("hidden", hidden.includes(el.dataset.col)));
       $$("[data-col-toggle]", colBox).forEach((cb) => { cb.checked = !hidden.includes(cb.dataset.colToggle); });
@@ -32,9 +33,21 @@
     $$("[data-col-toggle]", colBox).forEach((cb) => cb.addEventListener("change", () => {
       hidden = hidden.filter((k) => k !== cb.dataset.colToggle);
       if (!cb.checked) hidden.push(cb.dataset.colToggle);
-      try { localStorage.setItem("ipam-hidden-columns", JSON.stringify(hidden)); } catch (e) { /* just this page */ }
+      try { localStorage.setItem(key, JSON.stringify(hidden)); } catch (e) { /* just this page */ }
       apply();
     }));
     apply();
   }
+
+  // prefix map: a cell click loads that address's card beside the map
+  const card = document.getElementById("addr-card");
+  $$(".map .cell:not([disabled])").forEach((cell) => cell.addEventListener("click", async () => {
+    $$(".map .cell.on").forEach((c) => c.classList.remove("on"));
+    cell.classList.add("on");
+    if (!card) return;
+    try {
+      const r = await fetch(`/addr/${cell.dataset.host}?fragment=1`, { headers: { "X-Requested-With": "fetch" } });
+      card.innerHTML = r.ok ? await r.text() : `<p class="muted">Couldn't load ${cell.dataset.host}.</p>`;
+    } catch (e) { card.innerHTML = `<p class="muted">Couldn't load ${cell.dataset.host}.</p>`; }
+  }));
 })();

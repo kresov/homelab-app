@@ -1,0 +1,77 @@
+{% extends "base.html" %}
+{% from "macros.html" import source_chip, state_chip %}
+{% block title %}{{ p.prefix }}{% endblock %}
+{% block content %}
+<div class="page-head row">
+  <div>
+    <h1>{% if vlan %}VLAN {{ vlan.vid }} — {{ vlan.name }}{% else %}{{ p.prefix }}{% endif %} {{ source_chip(p.source) }}</h1>
+    <p class="lede">{{ p.prefix }}{% if gateway %} · gateway {{ gateway }}{% endif %} · {{ usage.used }} of {{ usage.total }} in use ({{ usage.pct }}%){% if vlan and vlan.description %}<br><span class="small">{{ vlan.description }}</span>{% endif %}</p>
+    {% if parents or (vlan and vlan.prefixes|length > 1) %}<p class="small muted">{% for x in parents %}inside <a href="{{ url_for('ipam.prefix', pid=x.id) }}">{{ x.prefix }}</a> {% endfor %}{% if vlan %}{% for x in vlan.prefixes if x.id != p.id and x not in children %}also <a href="{{ url_for('ipam.prefix', pid=x.id) }}">{{ x.prefix }}</a> {% endfor %}{% endif %}</p>{% endif %}
+  </div>
+  <div style="display:flex;gap:8px">
+    {% for label, url, cls in actions %}<a class="btn {{ cls }}" href="{{ url }}">{{ label }}</a>{% endfor %}
+    {% if reserve_url %}<a class="btn primary" href="{{ reserve_url }}">Reserve next free</a>{% endif %}
+  </div>
+</div>
+<div class="tabs">
+  {% for slug, name, n in [('map', 'Map', none), ('addresses', 'Addresses', none), ('ranges', 'Ranges', ranges|length), ('children', 'Child prefixes', children|length), ('changelog', 'Changelog', none)] %}
+  <a href="?tab={{ slug }}" class="{{ 'on' if slug == tab }}">{{ name }}{% if n is not none %} <small>{{ n }}</small>{% endif %}</a>
+  {% endfor %}
+</div>
+
+{% if tab == 'map' %}
+<div class="map-wrap">
+  <div>
+  {% for b in blocks %}
+    <div class="map-block">
+      {% if blocks|length > 1 %}<div class="map-title">{{ b.name }}</div>{% endif %}
+      <div class="map">
+        {% for c in b.cells %}<button type="button" class="cell st-{{ c.state }}{{ ' vip' if c.vip }}{{ ' unv' if c.unverifiable }}" data-host="{{ c.host }}" title="{{ c.title }}"{% if c.state == 'na' %} disabled{% endif %}>{{ c.last }}</button>{% endfor %}
+      </div>
+    </div>
+  {% endfor %}
+    <p class="legend map-legend"><i class="st-documented"></i> documented <i class="st-reserved"></i> reserved <i class="st-seen"></i> seen, unknown <i class="st-stale"></i> stale <i class="st-conflict"></i> conflict <i class="st-free"></i> free <i class="st-documented unv"></i> can't verify · click a cell</p>
+  </div>
+  <aside class="card addr-card" id="addr-card"><p class="muted">Click an address to see what's known about it.</p></aside>
+</div>
+
+{% elif tab == 'addresses' %}
+<section class="card">
+<div class="table-scroll"><table class="list compact">
+  <thead><tr><th>Address</th><th>State</th><th>Assigned to</th><th>MAC</th><th>Description</th></tr></thead>
+  <tbody>
+  {% for r in rows %}
+    {% if r.available %}
+    <tr class="avail"><td colspan="5"><a href="{{ url_for('manage.reserve', prefix=p.id, host=r['from']) if reserve_url else '#' }}">{{ r.available }} available</a> <span class="muted small">from {{ r['from'] }}</span></td></tr>
+    {% else %}{% set i = r.info %}
+    <tr class="{{ 'is-overdue' if i.state == 'conflict' }}{{ 'is-review' if i.state in ('stale', 'seen') }}">
+      <td><a class="strong" href="{{ url_for('ipam.addr', host=i.host) }}">{{ i.host }}</a></td>
+      <td>{{ state_chip(i.state) }}</td>
+      <td>{{ i.owner_name or '—' }}</td>
+      <td class="mono small">{{ i.mac or '—' }}</td>
+      <td>{% for c in i.claims %}{{ c.description }}{{ ' · ' if not loop.last }}{% endfor %}</td>
+    </tr>
+    {% endif %}
+  {% endfor %}
+  </tbody>
+</table></div>
+</section>
+
+{% elif tab == 'ranges' %}
+<section class="card">
+  {% if ranges %}<table class="list compact"><thead><tr><th>Start</th><th>End</th><th>Role</th><th>Description</th></tr></thead>
+  <tbody>{% for r in ranges %}<tr><td>{{ r.start }}</td><td>{{ r.end }}</td><td>{{ r.role }}</td><td>{{ r.description }}</td></tr>{% endfor %}</tbody></table>
+  {% else %}<p class="muted">No ranges in this prefix.</p>{% endif %}
+</section>
+
+{% elif tab == 'children' %}
+<section class="card">
+  {% if children %}<table class="list compact"><thead><tr><th>Prefix</th><th>Description</th></tr></thead>
+  <tbody>{% for c in children %}<tr><td><a class="strong" href="{{ url_for('ipam.prefix', pid=c.id) }}">{{ c.prefix }}</a></td><td>{{ c.description }}</td></tr>{% endfor %}</tbody></table>
+  {% else %}<p class="muted">No child prefixes.</p>{% endif %}
+</section>
+
+{% else %}
+  {% include "_changelog.html" %}
+{% endif %}
+{% endblock %}

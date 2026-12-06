@@ -46,7 +46,8 @@ def badge_counts() -> dict:
     from .. import addrstate, queries
 
     badges = {}
-    q = addrstate.queue(queries.request_now())
+    now = queries.request_now()
+    q = addrstate.queue(now, queries.request_infos(now))
     n_queue = len(q["conflict"]) + len(q["seen"]) + len(q["stale"])
     if n_queue:
         badges["Queue"] = (n_queue, "due" if q["conflict"] else "warn")
@@ -61,21 +62,17 @@ def nav():
     badges = {}
     try:
         badges = badge_counts()
-    except (SQLAlchemyError, ImportError, AttributeError):
-        pass  # a page must still render when the database is unhappy or a module isn't built yet
+    except SQLAlchemyError:
+        pass  # a page must still render when the database is unhappy
     nav_items = [(g, [_item(*i, badges) for i in items]) for g, items in NAV]
-    return {"nav_items": nav_items, "nav_settings": _item(*SETTINGS, badges)}
+    return {"nav_items": nav_items, "nav_settings": _item(*SETTINGS, badges), "view_functions": current_app.view_functions}
 
 
 @bp.get("/")
 def overview():
-    try:
-        from .. import queries
+    from .. import queries
 
-        o = queries.overview(queries.request_now())
-    except ImportError:
-        o = None
-    return render_template("overview.html", o=o)
+    return render_template("overview.html", o=queries.overview(queries.request_now()))
 
 
 @bp.get("/healthz")

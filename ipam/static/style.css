@@ -460,3 +460,33 @@ i.o { background: var(--ok); }
 /* ---------- ipam: blue accent (certs and rss use red) ---------- */
 :root, [data-mode="dark"] { --c1: #3d8bd4; --c1-soft: #12263a; --side-on-bg: #12263a; --side-on-ink: #6fb0ec; --glow: rgba(61, 139, 212, .35); }
 [data-mode="light"] { --c1: #2a6fb0; --c1-soft: #e2eef9; --side-on-ink: #2a6fb0; --glow: rgba(42, 111, 176, .18); }
+
+/* ---------- ipam: address map, states, compact bars ---------- */
+.st-documented { --st: var(--ok); }
+.st-reserved { --st: var(--accent); }
+.st-seen { --st: var(--warn); }
+.st-stale { --st: var(--c4); }
+.st-conflict { --st: var(--error); }
+.st-free { --st: var(--line); }
+.map-wrap { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 16px; align-items: start; }
+.map-block + .map-block { margin-top: 14px; }
+.map-title { font-size: 12px; color: var(--muted); margin: 0 0 6px; }
+.map { display: grid; grid-template-columns: repeat(16, minmax(0, 1fr)); gap: 3px; }
+.map .cell { font: inherit; font-size: 10.5px; line-height: 1; padding: 6px 0; border-radius: 4px; cursor: pointer;
+  border: 1px solid color-mix(in srgb, var(--st, var(--line)) 55%, transparent);
+  background: color-mix(in srgb, var(--st, var(--line)) 22%, var(--surface)); color: var(--ink); }
+.map .cell.st-free { background: var(--surface); color: var(--muted); border-color: var(--line); }
+.map .cell.st-na { background: transparent; border-color: transparent; color: var(--muted); opacity: .4; cursor: default; }
+.map .cell.vip { outline: 2px dashed var(--accent); outline-offset: -2px; }
+.map .cell.unv { background-image: repeating-linear-gradient(135deg, transparent 0 4px, rgba(127, 127, 127, .18) 4px 6px); }
+.map .cell:hover:not(:disabled), .map .cell.on { border-color: var(--ink); }
+.map-legend i { display: inline-block; width: 12px; height: 12px; border-radius: 3px; vertical-align: -2px; margin-left: 10px;
+  background: color-mix(in srgb, var(--st, var(--line)) 40%, var(--surface)); border: 1px solid var(--st, var(--line)); }
+.map-legend i.unv { background-image: repeating-linear-gradient(135deg, transparent 0 3px, rgba(127, 127, 127, .3) 3px 5px); }
+.addr-card { position: sticky; top: 72px; }
+.addr-card .kv { grid-template-columns: 80px 1fr; }
+.bar-row.mini { grid-template-columns: auto; min-width: 120px; margin: 0; }
+a.link-row { color: inherit; }
+a.link-row:hover span:first-child { color: var(--accent); }
+tr.avail td { color: var(--muted); font-size: 12.5px; background: var(--surface-2); }
+@media (max-width: 900px) { .map-wrap { grid-template-columns: 1fr; } .addr-card { position: static; } .map { grid-template-columns: repeat(8, minmax(0, 1fr)); } }

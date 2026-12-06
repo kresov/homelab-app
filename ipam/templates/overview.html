@@ -1,5 +1,47 @@
 {% extends "base.html" %}
+{% from "macros.html" import state_chip %}
 {% block title %}Overview{% endblock %}
 {% block content %}
-<div class="page-head"><div><h1>Overview</h1><p class="lede">Every IP address in the homelab, and what needs you.</p></div></div>
+<div class="page-head row">
+  <div><h1>Overview</h1><p class="lede">Every IP address in the homelab, and what needs you.</p></div>
+  <div style="display:flex;gap:8px">
+    {% if 'manage.run_job' in view_functions %}<form method="post" action="{{ url_for('manage.run_job', kind='docs-sync') }}" class="inline-form"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="force" value="1"><button class="btn" type="submit">Sync docs now</button></form>{% endif %}
+    {% if 'manage.reserve' in view_functions %}<a class="btn primary" href="{{ url_for('manage.reserve') }}">Reserve IP</a>{% endif %}
+  </div>
+</div>
+{% if o %}
+{% set t = o.tiles %}
+<div class="kpis five">
+  <a class="kpi" href="{{ url_for('ipam.addresses') }}"><span class="label">In use</span><span class="value">{{ t.in_use }}</span><span class="meta">claimed or seen in the last 24 h</span></a>
+  <a class="kpi" href="{{ url_for('manage.not_in_docs') if 'manage.not_in_docs' in view_functions else url_for('ipam.addresses', source='app') }}"><span class="label">Reserved, not in docs</span><span class="value">{{ t.not_in_docs }}</span><span class="meta">copy them into assets.md</span></a>
+  <a class="kpi {{ 'is-warn' if t.seen }}" href="{{ url_for('manage.queue', tab='seen') if 'manage.queue' in view_functions else '#' }}"><span class="label">Seen, unknown</span><span class="value">{{ t.seen }}</span><span class="meta">live but nobody claimed them</span></a>
+  <a class="kpi {{ 'is-due' if t.conflicts }}" href="{{ url_for('manage.queue', tab='conflict') if 'manage.queue' in view_functions else url_for('ipam.addresses', state='conflict') }}"><span class="label">Conflicts</span><span class="value">{{ t.conflicts }}</span><span class="meta">double claims or MAC mismatches</span></a>
+  <a class="kpi {{ 'is-warn' if t.stale }}" href="{{ url_for('ipam.addresses', state='stale') }}"><span class="label">Stale</span><span class="value">{{ t.stale }}</span><span class="meta">claimed, not seen for 7 days</span></a>
+</div>
+
+<div class="grid2 wide-left">
+  <section class="card">
+    <div class="card-head"><h2>VLANs</h2><a href="{{ url_for('ipam.vlans') }}">All →</a></div>
+    {% for r in o.vlans %}
+    <a class="bar-row link-row" href="{{ url_for('ipam.vlan', vid=r.vlan.id) }}"><span><b>{{ r.vlan.vid }}</b> {{ r.vlan.name }} <small class="muted">{{ r.prefix.prefix }}</small></span><span class="num">{{ r.used }} / {{ r.total }}</span><i style="--w:{{ r.pct }}%"></i></a>
+    {% else %}<div class="empty small">Nothing imported yet. {% if 'manage.run_job' in view_functions %}Press <b>Sync docs now</b> once the GitHub token is set.{% endif %}</div>{% endfor %}
+    {% for r in o.others %}
+    <a class="bar-row link-row" href="{{ url_for('ipam.prefix', pid=r.prefix.id) }}"><span>{{ r.prefix.prefix }} <small class="muted">{{ r.prefix.description }}</small></span><span class="num">{{ r.used }} / {{ r.total }}</span><i style="--w:{{ r.pct }}%"></i></a>
+    {% endfor %}
+  </section>
+  <section class="card">
+    <div class="card-head"><h2>Needs attention</h2>{% if 'manage.queue' in view_functions %}<a href="{{ url_for('manage.queue') }}">Queue →</a>{% endif %}</div>
+    {% for i in o.attention %}
+    <a class="mini-row" href="{{ url_for('ipam.addr', host=i.host) }}"><span class="strong">{{ i.host }}</span> {{ state_chip(i.state) }}<span class="small muted">{{ i.reasons[0] if i.reasons else (i.ptr or i.vendor or '') }}</span></a>
+    {% else %}<p class="muted">Nothing needs you.</p>{% endfor %}
+  </section>
+</div>
+
+<div class="pulse">
+  {% for j in o.jobs %}
+  <div class="{{ 'is-due' if j.run and j.run.ok is false }}{{ 'is-warn' if j.skipped }}"><span class="label"><span class="dot{{ ' err' if j.run and j.run.ok is false }}{{ ' warn' if j.skipped or not j.run }}"></span> {{ j.label }}</span>
+  <span class="value small">{% if not j.run %}never run{% elif j.skipped %}not configured{% elif j.run.ok is false %}failed {{ j.run.started|local }}{% else %}{{ j.run.started|local }}{% endif %}</span></div>
+  {% endfor %}
+</div>
+{% endif %}
 {% endblock %}

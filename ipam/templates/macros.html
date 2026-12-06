@@ -1,0 +1,15 @@
+{% macro bar_row(label, count, pct, color='') -%}
+  <div class="bar-row"><span>{{ caller() if caller else label }}</span><span class="num">{{ count }}</span><i style="--w:{{ pct }}%{% if color %};background:var({{ color }}){% endif %}"></i></div>
+{%- endmacro %}
+
+{% macro state_chip(state) -%}
+  {%- set cls = {'conflict': 'due', 'stale': 'warn', 'seen': 'warn', 'documented': 'books', 'reserved': '', 'free': ''}[state] -%}
+  {%- set label = {'conflict': 'conflict', 'stale': 'stale', 'seen': 'seen, unknown', 'documented': 'documented', 'reserved': 'reserved', 'free': 'free'}[state] -%}
+  <span class="chip {{ cls }}">{{ label }}</span>
+{%- endmacro %}
+
+{% macro source_chip(source) -%}
+  {%- if source == 'docs' %}<span class="chip books" title="Owned by assets.md: edit it there">from docs</span>{% else %}<span class="chip" title="Made in the app, not in assets.md yet">app</span>{% endif -%}
+{%- endmacro %}
+
+{% macro csrf() -%}<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">{%- endmacro %}

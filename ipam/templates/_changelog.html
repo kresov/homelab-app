@@ -1,0 +1,13 @@
+<section class="card">
+  {% if changes %}
+  <div class="table-scroll"><table class="list compact">
+    <thead><tr><th>Time</th><th>Actor</th><th>Action</th><th>Object</th><th>Changed</th></tr></thead>
+    <tbody>
+    {% for ch in changes %}
+      <tr><td class="date">{{ ch.time|local }}</td><td>{{ ch.actor }}</td><td>{{ ch.action }}</td><td>{{ ch.object_type }} {{ ch.object_repr }}</td>
+      <td class="small">{% set b, a = ch.before or {}, ch.after or {} %}{% for k in (a.keys()|list + b.keys()|list)|unique if k not in ('id', 'created', 'host_int') and b.get(k) != a.get(k) %}<code>{{ k }}</code>: {{ b.get(k) if b.get(k) not in (none, '') else '∅' }} → {{ a.get(k) if a.get(k) not in (none, '') else '∅' }}{{ '; ' if not loop.last }}{% endfor %}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+  {% else %}<p class="muted">No changes recorded.</p>{% endif %}
+</section>

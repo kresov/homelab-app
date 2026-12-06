@@ -1,0 +1,56 @@
+{% extends "base.html" %}
+{% block title %}{{ spec.title }}{% endblock %}
+{% block content %}
+<div class="page-head row">
+  <div><h1>{{ spec.title }}</h1>{% if spec.lede %}<p class="lede">{{ spec.lede }}</p>{% endif %}</div>
+  <div style="display:flex;gap:8px">
+    {% for label, url in spec.actions %}<a class="btn{{ ' primary' if loop.last }}" href="{{ url }}">{{ label }}</a>{% endfor %}
+    <a class="btn" href="{{ csv_url }}">Export CSV</a>
+  </div>
+</div>
+
+<form class="filters" method="get" action="{{ url_for(spec.endpoint) }}">
+  <input type="search" name="q" value="{{ f.q or '' }}" placeholder="Search…">
+  {% for flt in spec.filters %}
+  <select name="{{ flt.name }}" aria-label="{{ flt.label }}"><option value="">{{ flt.label }}: any</option>{% for v, n in flt.options %}<option value="{{ v }}" {{ 'selected' if active.get(flt.name) == v }}>{{ n }}</option>{% endfor %}</select>
+  {% endfor %}
+  {% if sort %}<input type="hidden" name="sort" value="{{ sort }}">{% endif %}
+  <button class="btn small" type="submit">Apply</button>
+  {% set optional = spec.columns|selectattr('optional')|list %}
+  {% if optional %}
+  <details class="cols" data-columns data-columns-key="{{ spec.endpoint }}">
+    <summary class="btn small ghost">Columns ▾</summary>
+    <div class="cols-menu">{% for c in optional %}<label><input type="checkbox" data-col-toggle="{{ c.key }}" checked> {{ c.label }}</label>{% endfor %}</div>
+  </details>
+  {% endif %}
+</form>
+{% if chips %}
+<p class="small muted" style="margin:-4px 0 10px">Filters:
+  {% for text, url in chips %}<a class="chip" href="{{ url }}" title="Remove">{{ text }} ✕</a> {% endfor %}
+  <a class="link small" href="{{ clear_url }}">clear all</a></p>
+{% endif %}
+
+{% if rows %}
+<div class="table-scroll">
+<table class="list">
+  <thead><tr>{% for c in spec.columns %}
+    {% set on = sort and sort.lstrip('-') == c.key %}
+    <th{% if c.optional %} data-col="{{ c.key }}"{% endif %}{% if c.num %} class="num"{% endif %}><a class="sort{{ ' on' if on }}" href="{{ url_with(sort=('-' ~ c.key) if sort == c.key else c.key, page=None) }}">{{ c.label }}{% if on %} {{ '↓' if sort.startswith('-') else '↑' }}{% endif %}</a></th>
+  {% endfor %}</tr></thead>
+  <tbody>
+    {% for r in rows %}
+    <tr class="{{ spec.row_class(r) if spec.row_class }}">{% for c in spec.columns %}<td{% if c.optional %} data-col="{{ c.key }}"{% endif %}{% if c.num %} class="num"{% endif %}>{{ cell(c, r) }}</td>{% endfor %}</tr>
+    {% endfor %}
+  </tbody>
+</table>
+</div>
+{% else %}
+<div class="empty">Nothing matches{% if chips %} these filters{% endif %}.</div>
+{% endif %}
+
+<div class="pager">
+  {% if page > 1 %}<a class="btn small" href="{{ url_with(page=page - 1) }}">← Previous</a>{% endif %}
+  <span class="muted">{{ first }}–{{ last }} of {{ total }}</span>
+  {% if page < pages %}<a class="btn small" href="{{ url_with(page=page + 1) }}">Next →</a>{% endif %}
+</div>
+{% endblock %}
