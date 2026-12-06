@@ -1,318 +1,24 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-view="{{ view }}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
 <title>stackCTL</title>
 <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='favicon.svg') }}">
-<script>
-  // Apply the saved palette and light/dark choice before first paint so there's
-  // no flash. "system" is resolved to light/dark here and kept in sync with the
-  // OS setting; the main script calls window.stackctlTheme.mode() on changes.
-  (function () {
-    const root = document.documentElement;
-    const get = k => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } };
-    const mq = window.matchMedia('(prefers-color-scheme: dark)');
-    let choice = get('stackctl.theme');
-    const resolve = () => {
-      root.dataset.mode = choice === 'light' || choice === 'dark' ? choice : (mq.matches ? 'dark' : 'light');
-    };
-    window.stackctlTheme = {
-      palettes: ['slate', 'classic', 'sage', 'graphite', 'rss'],
-      mode(c) { choice = c; resolve(); },
-      palette(p) { root.dataset.palette = this.palettes.includes(p) ? p : 'rss'; },
-    };
-    window.stackctlTheme.palette(get('stackctl.palette'));
-    // Cluster view for the RSS design (all | internal | dmz); the others ignore it.
-    const view = get('stackctl.view');
-    root.dataset.view = view === 'internal' || view === 'dmz' ? view : 'all';
-    resolve();
-    mq.addEventListener('change', resolve);
-  })();
-</script>
+<meta name="app-root" content="{{ request.script_root }}">
+<link rel="stylesheet" href="/shell/shell.css">
+<script src="/shell/shell.js"></script>
 <style>
-  /* Palettes. The head script sets data-palette (rss|classic|slate|sage|graphite;
-     rss is the default when nothing was picked) and data-mode (light|dark, already resolved from
-     "system") on <html>; each palette has one light and one dark block. Bare
-     :root is the no-JS fallback (classic light).
-     Every block must define the same tokens. */
-  :root { --radius: 14px; } /* shared by all palettes */
+  /* Tokens. shell.js sets data-mode (light|dark) on <html> before paint from localStorage "homelab-mode";
+     the two blocks below are the stackctl tokens for each mode (the rss design: D1 Ember dark, L1 Paper light). */
   :root[data-mode="light"] { color-scheme: light; }
   :root[data-mode="dark"] { color-scheme: dark; }
 
-  /* Slate + signal: cool neutrals; blue/violet are cluster identity only,
-     green/amber/red are status only. */
-  :root[data-palette="slate"][data-mode="light"] {
-    --bg: #F3F5F8;
-    --panel: #FFFFFF;
-    --panel-2: #EEF1F5;
-    --surface: #F8FAFC;
-    --control: #FFFFFF;
-    --control-hover: #EEF1F5;
-    --border: #D9DEE6;
-    --border-strong: #B8C0CC;
-    --text: #1B2430;
-    --muted: #5B6676;
-    --muted-rgb: 91,102,118;
-    --accent: #2F6FD0;
-    --accent-rgb: 47,111,208;
-    --accent-text: #2459AD;
-    --internal: #2F6FD0;
-    --internal-rgb: 47,111,208;
-    --dmz: #7A52C7;
-    --dmz-rgb: 122,82,199;
-    --ok: #1F8A4C;
-    --ok-rgb: 31,138,76;
-    --ok-text: #17703D;
-    --warn: #B26A00;
-    --warn-rgb: 178,106,0;
-    --warn-text: #8A5200;
-    --danger: #C7372F;
-    --danger-rgb: 199,55,47;
-    --danger-text: #A82A23;
-    --shadow: rgba(27,36,48,0.28);
-    --hover: rgba(27,36,48,0.04);
-    --on-solid: #FFFFFF;
-  }
-  :root[data-palette="slate"][data-mode="dark"] {
-    --bg: #0F1318;
-    --panel: #181D24;
-    --panel-2: #222933;
-    --surface: #1D232B;
-    --control: #252C36;
-    --control-hover: #2E3642;
-    --border: #2B323C;
-    --border-strong: #465060;
-    --text: #E6EAF0;
-    --muted: #97A1AF;
-    --muted-rgb: 151,161,175;
-    --accent: #6EA4F4;
-    --accent-rgb: 110,164,244;
-    --accent-text: #8DB8F7;
-    --internal: #6EA4F4;
-    --internal-rgb: 110,164,244;
-    --dmz: #A98BEB;
-    --dmz-rgb: 169,139,235;
-    --ok: #4CC27E;
-    --ok-rgb: 76,194,126;
-    --ok-text: #6FD498;
-    --warn: #E5A53A;
-    --warn-rgb: 229,165,58;
-    --warn-text: #F0BC62;
-    --danger: #F0726A;
-    --danger-rgb: 240,114,106;
-    --danger-text: #F59089;
-    --shadow: rgba(0,0,0,0.6);
-    --hover: rgba(255,255,255,0.045);
-    --on-solid: #0F1318;
-  }
-  /* Classic: the original stackctl colours (warm greys, green internal,
-     terracotta DMZ), kept as they were before the 2026-11-15 redesign. */
-  :root, :root[data-palette="classic"][data-mode="light"] {
-    --bg: #E2E2E2;
-    --panel: #EEECEB;
-    --panel-2: #E6E3E2;
-    --surface: #F5F4F3;
-    --control: #FBFAF9;
-    --control-hover: #F0EEED;
-    --border: #CFCBC9;
-    --border-strong: #B9B4B2;
-    --text: #33413D;
-    --muted: #5A5E5D; /* original #636766, nudged to reach 4.5:1 */
-    --muted-rgb: 90,94,93;
-    --accent: #4F8058;
-    --accent-rgb: 79,128,88;
-    --accent-text: #3D6845;
-    --internal: #4F8058;
-    --internal-rgb: 79,128,88;
-    --dmz: #B4694B;
-    --dmz-rgb: 180,105,75;
-    --ok: #4F8058;
-    --ok-rgb: 79,128,88;
-    --ok-text: #3D6845;
-    --warn: #B8862E;
-    --warn-rgb: 184,134,46;
-    --warn-text: #7A540E;
-    --danger: #B23A3A;
-    --danger-rgb: 178,58,58;
-    --danger-text: #9E2E2E;
-    --shadow: rgba(51,65,61,0.35);
-    --hover: rgba(51,65,61,0.045);
-    --on-solid: #FFFFFF;
-  }
-  :root[data-palette="classic"][data-mode="dark"] {
-    --bg: #191D1C;
-    --panel: #222726;
-    --panel-2: #2A302E;
-    --surface: #282E2C;
-    --control: #303735;
-    --control-hover: #39413F;
-    --border: #3C4442;
-    --border-strong: #56605D;
-    --text: #E1E6E4;
-    --muted: #A4ACA9; /* original #9BA3A0, nudged to reach 4.5:1 */
-    --muted-rgb: 164,172,169;
-    --accent: #7DB287;
-    --accent-rgb: 125,178,135;
-    --accent-text: #93C79D;
-    --internal: #7DB287;
-    --internal-rgb: 125,178,135;
-    --dmz: #D98E6E;
-    --dmz-rgb: 217,142,110;
-    --ok: #7DB287;
-    --ok-rgb: 125,178,135;
-    --ok-text: #93C79D;
-    --warn: #D9A94F;
-    --warn-rgb: 217,169,79;
-    --warn-text: #E8C077;
-    --danger: #E06A6A;
-    --danger-rgb: 224,106,106;
-    --danger-text: #F08A8A;
-    --shadow: rgba(0,0,0,0.55);
-    --hover: rgba(255,255,255,0.04);
-    --on-solid: #141716;
-  }
-
-  /* Refined sage: warm neutrals, sage internal, plum DMZ. Internal shares the
-     "healthy" green by design. */
-  :root[data-palette="sage"][data-mode="light"] {
-    --bg: #F1F0EC;
-    --panel: #FCFBF9;
-    --panel-2: #EFEDE8;
-    --surface: #F7F6F3;
-    --control: #FFFFFF;
-    --control-hover: #F0EEEA;
-    --border: #D8D4CD;
-    --border-strong: #BDB7AE;
-    --text: #25302C;
-    --muted: #565E5A;
-    --muted-rgb: 86,94,90;
-    --accent: #3F7A4D;
-    --accent-rgb: 63,122,77;
-    --accent-text: #32633E;
-    --internal: #3F7A4D;
-    --internal-rgb: 63,122,77;
-    --dmz: #8A4F7D;
-    --dmz-rgb: 138,79,125;
-    --ok: #3F7A4D;
-    --ok-rgb: 63,122,77;
-    --ok-text: #32633E;
-    --warn: #A8741A;
-    --warn-rgb: 168,116,26;
-    --warn-text: #7D540C;
-    --danger: #B23A3A;
-    --danger-rgb: 178,58,58;
-    --danger-text: #9A2E2E;
-    --shadow: rgba(37,48,44,0.28);
-    --hover: rgba(37,48,44,0.04);
-    --on-solid: #FFFFFF;
-  }
-  :root[data-palette="sage"][data-mode="dark"] {
-    --bg: #171A19;
-    --panel: #212524;
-    --panel-2: #2A2F2D;
-    --surface: #262B29;
-    --control: #2E3432;
-    --control-hover: #373E3B;
-    --border: #363C3A;
-    --border-strong: #505855;
-    --text: #E3E7E4;
-    --muted: #A3ACA8;
-    --muted-rgb: 163,172,168;
-    --accent: #7DB287;
-    --accent-rgb: 125,178,135;
-    --accent-text: #93C79D;
-    --internal: #7DB287;
-    --internal-rgb: 125,178,135;
-    --dmz: #C590B8;
-    --dmz-rgb: 197,144,184;
-    --ok: #7DB287;
-    --ok-rgb: 125,178,135;
-    --ok-text: #93C79D;
-    --warn: #D9A94F;
-    --warn-rgb: 217,169,79;
-    --warn-text: #E8C077;
-    --danger: #E06A6A;
-    --danger-rgb: 224,106,106;
-    --danger-text: #F08A8A;
-    --shadow: rgba(0,0,0,0.55);
-    --hover: rgba(255,255,255,0.04);
-    --on-solid: #141716;
-  }
-
-  /* Graphite + teal: ops-console look, designed dark-first; teal internal,
-     orange DMZ. */
-  :root[data-palette="graphite"][data-mode="light"] {
-    --bg: #F4F5F5;
-    --panel: #FFFFFF;
-    --panel-2: #ECEFEF;
-    --surface: #F8F9F9;
-    --control: #FFFFFF;
-    --control-hover: #ECEFEF;
-    --border: #D7DBDC;
-    --border-strong: #B7BEC0;
-    --text: #1D2426;
-    --muted: #5A6669;
-    --muted-rgb: 90,102,105;
-    --accent: #0E8577;
-    --accent-rgb: 14,133,119;
-    --accent-text: #0B6B60;
-    --internal: #0E8577;
-    --internal-rgb: 14,133,119;
-    --dmz: #C25E1B;
-    --dmz-rgb: 194,94,27;
-    --ok: #1F8A4C;
-    --ok-rgb: 31,138,76;
-    --ok-text: #17703D;
-    --warn: #A87400;
-    --warn-rgb: 168,116,0;
-    --warn-text: #7F5700;
-    --danger: #C7372F;
-    --danger-rgb: 199,55,47;
-    --danger-text: #A82A23;
-    --shadow: rgba(29,36,38,0.28);
-    --hover: rgba(29,36,38,0.04);
-    --on-solid: #FFFFFF;
-  }
-  :root[data-palette="graphite"][data-mode="dark"] {
-    --bg: #111416;
-    --panel: #1A1F22;
-    --panel-2: #232A2E;
-    --surface: #1F2528;
-    --control: #262D31;
-    --control-hover: #2F383D;
-    --border: #2E3538;
-    --border-strong: #48525A;
-    --text: #E4E8E9;
-    --muted: #93A0A3;
-    --muted-rgb: 147,160,163;
-    --accent: #2BB3A3;
-    --accent-rgb: 43,179,163;
-    --accent-text: #4FCDBD;
-    --internal: #2BB3A3;
-    --internal-rgb: 43,179,163;
-    --dmz: #F08A4B;
-    --dmz-rgb: 240,138,75;
-    --ok: #5CC98A;
-    --ok-rgb: 92,201,138;
-    --ok-text: #7DD8A3;
-    --warn: #E8B339;
-    --warn-rgb: 232,179,57;
-    --warn-text: #F2C760;
-    --danger: #F06A6A;
-    --danger-rgb: 240,106,106;
-    --danger-text: #F58C8C;
-    --shadow: rgba(0,0,0,0.6);
-    --hover: rgba(255,255,255,0.045);
-    --on-solid: #111416;
-  }
-
-  /* RSS: the rss / certs apps' D1 Ember (dark) and L1 Paper (light) skins.
-     Defines every stackctl token (for the parts that keep stackctl's own
-     styling) plus --r-* tokens for the RSS shell. RSS names are prefixed
+  /* The rss / certs apps' D1 Ember (dark) and L1 Paper (light) skins.
+     Defines every stackctl token plus --r-* tokens for the page chrome. RSS names are prefixed
      because stackctl already uses --surface and --shadow for other things. */
-  :root[data-palette="rss"][data-mode="dark"] {
+  :root[data-mode="dark"] {
     --radius: 10px;
     --bg: #0e0b0c;
     --panel: #171213;
@@ -352,7 +58,7 @@
     --r-box: 0 1px 0 rgba(255,255,255,0.03), 0 8px 24px rgba(0,0,0,0.35);
     --r-font: "RSS Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   }
-  :root[data-palette="rss"][data-mode="light"] {
+  :root[data-mode="light"] {
     --radius: 10px;
     --bg: #f7f3ef;
     --panel: #fffdfb;
@@ -406,14 +112,6 @@
   .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
   code, kbd { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.9em; }
 
-  /* ---------- header ---------- */
-  header.top {
-    display: flex; align-items: flex-end; justify-content: space-between;
-    flex-wrap: wrap; gap: 1rem 1.5rem; margin-bottom: 1.75rem;
-  }
-  h1 { font-size: 1.9rem; margin: 0 0 0.3rem 0; font-weight: 700; letter-spacing: -0.02em; color: var(--accent); }
-  .sub { color: var(--muted); font-size: 0.9rem; }
-  .tools { display: flex; align-items: center; gap: 0.75rem; flex-wrap: wrap; }
   .search { position: relative; display: flex; align-items: center; }
   .search input {
     width: min(320px, 70vw); padding: 0.5rem 2.2rem 0.5rem 0.75rem; margin: 0;
@@ -426,32 +124,6 @@
   .search input:not(:placeholder-shown) + kbd { display: none; }
   .toggle { display: inline-flex; align-items: center; gap: 0.4rem; font-size: 0.85rem; color: var(--muted); cursor: pointer; user-select: none; }
   .toggle input { accent-color: var(--warn); width: 1rem; height: 1rem; margin: 0; }
-  .palette-menu > summary {
-    display: inline-flex; align-items: center; gap: 0.45rem;
-    padding: 0.38rem 0.6rem; border-radius: 9px; font-size: 0.85rem;
-  }
-  .palette-menu .caret { color: var(--muted); font-size: 0.7rem; }
-  .sw { display: inline-flex; gap: 3px; flex-shrink: 0; }
-  .sw i { display: block; width: 10px; height: 10px; border-radius: 50%; box-shadow: inset 0 0 0 1px rgba(0,0,0,0.15); }
-  .palette-menu .menu-pop { min-width: 230px; }
-  .palette-menu .menu-pop button { gap: 0.65rem; padding: 0.5rem 0.6rem; }
-  .pal-text { display: flex; flex-direction: column; text-align: left; line-height: 1.3; }
-  .pal-text b { font-weight: 600; }
-  .pal-text small { color: var(--muted); font-size: 0.75rem; }
-  .palette-menu .menu-pop button[aria-checked="true"] { background: var(--hover); }
-  .palette-menu .menu-pop button[aria-checked="true"]::after { content: "\2713"; margin-left: auto; color: var(--accent-text); font-weight: 700; }
-  .theme-switch {
-    display: inline-flex; padding: 2px; gap: 2px;
-    background: var(--panel-2); border: 1px solid var(--border); border-radius: 9px;
-  }
-  .theme-switch button {
-    border: none; background: transparent; color: var(--muted);
-    padding: 0.32rem 0.55rem; border-radius: 7px; font-size: 0.85rem;
-  }
-  .theme-switch button:hover { background: var(--hover); color: var(--text); border: none; }
-  .theme-switch button[aria-pressed="true"] {
-    background: var(--control); color: var(--text); box-shadow: 0 1px 3px -1px var(--shadow);
-  }
 
   /* ---------- clusters ---------- */
   #clusters {
@@ -741,13 +413,7 @@
   .node-foot b { color: var(--text); font-weight: 600; }
   .node-err { margin-top: 0.45rem; font-size: 0.78rem; color: var(--warn-text); cursor: help; }
 
-  /* ---------- deploy box ---------- */
-  .deploy-box {
-    background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius);
-    padding: 1.2rem 1.4rem; max-width: 760px; box-shadow: 0 6px 18px -12px var(--shadow);
-  }
-  .deploy-box .title { font-weight: 650; margin-bottom: 0.25rem; font-size: 0.95rem; }
-  .deploy-box .hint { color: var(--muted); font-size: 0.8rem; margin-bottom: 0.8rem; }
+  /* ---------- deploy row (lives in the deploy dialog) ---------- */
   .deploy-row { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; }
   select, input[type=text], input[type=search] {
     background: var(--control); color: var(--text); border: 1px solid var(--border);
@@ -854,12 +520,10 @@
   .dlg-actions { display: flex; justify-content: flex-end; gap: 0.5rem; margin-top: 1rem; }
   .dlg-actions button { padding: 0.45rem 0.9rem; font-size: 0.85rem; }
 
-  /* ========== RSS design (data-palette="rss") ==========
-     The rss / certs app shell: sidebar, topbar, summary strip, RSS cards and
-     rows, Inter (dark) / DM Sans (light). Everything below only applies with
-     data-palette="rss", so the other designs are untouched. The fonts get
-     their own family names so a machine without Segoe UI / SF does not pick
-     them up in the other designs. Design: homelab-skills
+  /* ========== stackctl design (the rss look) ==========
+     Page chrome (topbar, summary strip), cards and rows, Inter (dark) / DM Sans
+     (light). The sidebar comes from the shell. The fonts keep their own family
+     names so they never clash with the shell's. Design: homelab-skills
      Documentation/Development/2026-12-05-stackctl-rss-design.md */
   @font-face { font-family: "RSS Inter"; font-style: normal; font-weight: 400 700; font-display: swap;
     src: url("{{ url_for('static', filename='fonts/inter-latin-ext.woff2') }}") format("woff2"); unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF; }
@@ -870,78 +534,39 @@
   @font-face { font-family: "RSS DM Sans"; font-style: normal; font-weight: 400 700; font-display: swap;
     src: url("{{ url_for('static', filename='fonts/dmsans-latin.woff2') }}") format("woff2"); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
 
-  .r-side, .r-top, .r-strip, .r-scrim, .r-colhead { display: none; }
+  .r-strip, .r-colhead { display: none; }
 
-  :root[data-palette="rss"] body {
-    padding: 0; display: grid; grid-template-columns: 248px minmax(0, 1fr);
-    font: 14.5px/1.5 var(--r-font); -webkit-font-smoothing: antialiased;
+  :root[data-mode] body {
+    padding: 0; font: 14.5px/1.5 var(--r-font); -webkit-font-smoothing: antialiased;
   }
-  :root[data-palette="rss"] header.top, :root[data-palette="rss"] .deploy-box { display: none; }
-  :root[data-palette="rss"] .r-main { min-width: 0; }
-  :root[data-palette="rss"] main { padding: 18px 22px 96px; }
-  :root[data-palette="rss"] button { border-radius: 7px; font-weight: 600; }
+  :root[data-mode] .r-main { min-width: 0; }
+  :root[data-mode] main { padding: 18px 22px 96px; }
+  :root[data-mode] button { border-radius: 7px; font-weight: 600; }
 
-  /* sidebar */
-  :root[data-palette="rss"] .r-side {
-    position: sticky; top: 0; height: 100vh; display: flex; flex-direction: column;
-    background: var(--r-side-bg); border-right: 1px solid var(--border); overflow: hidden; z-index: 30;
-  }
-  .r-brand { display: flex; align-items: center; gap: 10px; padding: 16px 16px 12px; font-weight: 700; line-height: 1.15; white-space: nowrap; }
-  .r-brand small { display: block; font-size: 11.5px; color: var(--muted); font-weight: 500; }
-  .r-logo { flex: none; display: grid; place-items: center; width: 32px; height: 32px; border-radius: 9px;
-            background: var(--accent); color: #fff; font-size: 11px; font-weight: 800; letter-spacing: -0.02em; }
-  .r-actions { display: flex; padding: 4px 14px 12px; }
-  .r-actions button { flex: 1; justify-content: center; padding: 7px 13px; font-size: 13.5px; }
-  .r-nav { flex: 1; overflow-y: auto; padding: 4px 10px 12px; scrollbar-width: thin; }
-  .r-group + .r-group { margin-top: 14px; }
-  .r-label { padding: 0 10px 5px; font-size: 10.5px; font-weight: 700; letter-spacing: 0.09em; text-transform: uppercase; color: var(--muted); opacity: 0.85; }
-  .r-nav a, .r-nav button {
-    display: flex; width: 100%; align-items: center; gap: 10px; padding: 6px 10px; margin: 1px 0; border-radius: 7px;
-    color: var(--text); opacity: 0.82; font: inherit; font-size: 13.5px; font-weight: 500; line-height: 1.5; text-decoration: none;
-    background: none; border: 0; white-space: nowrap; cursor: pointer; text-align: left;
-  }
-  .r-nav a:hover, .r-nav button:hover { background: var(--r-side-hover); border: 0; opacity: 1; }
-  .r-nav a.on { background: var(--r-side-on-bg); color: var(--r-side-on-ink); opacity: 1; font-weight: 600; }
-  :root[data-mode="light"] .r-nav a.on { box-shadow: 0 1px 2px rgba(60,40,30,0.08), 0 0 0 1px var(--border); }
-  .r-nav svg { flex: none; width: 17px; height: 17px; stroke: currentColor; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; opacity: 0.85; }
-  .r-nav .t { flex: 1; overflow: hidden; text-overflow: ellipsis; }
-  .r-nav .cl-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; margin: 0 4.5px; }
-  .r-nav .cl-dot.internal { background: var(--internal); }
-  .r-nav .cl-dot.dmz { background: var(--dmz); }
-  .r-nav b { flex: none; min-width: 19px; padding: 0 6px; border-radius: 10px; text-align: center; line-height: 18px;
-             font-size: 10.5px; font-weight: 700; background: var(--danger); color: #fff; }
-  .r-nav b[hidden] { display: none; }
-  .r-foot { border-top: 1px solid var(--border); padding: 10px; }
-  .r-foot-ctl { display: flex; flex-direction: column; gap: 6px; margin-bottom: 6px; }
   .r-status { display: flex; align-items: center; gap: 8px; padding: 3px 10px; font-size: 11.5px; color: var(--muted); white-space: nowrap; overflow: hidden; }
   .r-status span { overflow: hidden; text-overflow: ellipsis; }
   .r-status .r-dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--ok); }
   .r-status.failing { color: var(--warn-text); }
   .r-status.failing .r-dot { background: var(--warn); }
-  /* the design menu and theme switch, moved here from the header by placeControls() */
-  :root[data-palette="rss"] .r-foot .palette-menu > summary {
-    display: flex; width: 100%; border: 0; background: none; padding: 6px 10px; font-size: 13.5px; color: var(--text); opacity: 0.85;
-  }
-  :root[data-palette="rss"] .r-foot .palette-menu > summary::before { content: "Design"; margin-right: auto; }
-  :root[data-palette="rss"] .r-foot .palette-menu > summary:hover { background: var(--r-side-hover); opacity: 1; }
-  :root[data-palette="rss"] .r-foot .palette-menu .menu-pop { top: auto; bottom: calc(100% + 4px); left: 0; right: 0; min-width: 0; }
-  :root[data-palette="rss"] .r-foot .theme-switch { display: flex; margin: 0 10px; background: none; border-radius: 7px; }
-  :root[data-palette="rss"] .r-foot .theme-switch button { flex: 1; justify-content: center; border-radius: 5px; }
-  :root[data-palette="rss"] .r-foot .theme-switch button[aria-pressed="true"] { background: var(--r-side-hover); box-shadow: none; }
 
   /* topbar */
-  :root[data-palette="rss"] .r-top {
+  :root[data-mode] .r-top {
     position: sticky; top: 0; z-index: 20; display: flex; align-items: center; gap: 12px; padding: 12px 22px;
     background: color-mix(in srgb, var(--bg) 88%, transparent); backdrop-filter: blur(10px); border-bottom: 1px solid var(--border);
   }
   .r-crumbs { font-size: 13px; color: var(--muted); white-space: nowrap; }
   .r-crumbs b { color: var(--text); font-weight: 600; }
   .r-tools { margin-left: auto; display: flex; align-items: center; gap: 12px; }
-  :root[data-palette="rss"] .search input { width: 280px; max-width: 40vw; border-radius: 7px; }
-  .r-menu { display: none; place-items: center; width: 34px; height: 34px; padding: 0; border: 0; background: none; color: var(--muted); font-size: 20px; }
+  :root[data-mode] .search input { width: 280px; max-width: 40vw; border-radius: 7px; }
+  .r-menu { place-items: center; width: 34px; height: 34px; padding: 0; border: 0; background: none; color: var(--muted); font-size: 20px; }
+  .r-tools b { min-width: 19px; padding: 0 6px; margin-left: 6px; border-radius: 10px; text-align: center; line-height: 18px;
+               font-size: 10.5px; font-weight: 700; background: var(--danger); color: #fff; }
+  .r-tools b[hidden] { display: none; }
+  .r-tools .r-btn { padding: 5px 12px; font-size: 13px; }
+  .r-tools #rStatus { display: flex; gap: 10px; }
 
   /* summary strip (the RSS "pulse" strip) */
-  :root[data-palette="rss"] .r-strip {
+  :root[data-mode] .r-strip {
     display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); margin-bottom: 14px;
     background: var(--panel); border: 1px solid var(--border); border-radius: 10px; box-shadow: var(--r-box); overflow: hidden;
   }
@@ -957,98 +582,98 @@
   .r-strip .is-warn .value { color: var(--warn-text); }
 
   /* clusters: one per row up to 1730px (13" laptops), side by side on wider screens */
-  :root[data-palette="rss"] #clusters { grid-template-columns: minmax(0, 1fr); gap: 14px; margin-bottom: 14px; }
-  @media (min-width: 1730px) { :root[data-palette="rss"][data-view="all"] #clusters { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-  :root[data-palette="rss"][data-view="internal"] .cluster:not(.internal),
-  :root[data-palette="rss"][data-view="dmz"] .cluster:not(.dmz) { display: none; }
-  :root[data-palette="rss"] .cluster, :root[data-palette="rss"] .cluster.internal, :root[data-palette="rss"] .cluster.dmz {
+  :root[data-mode] #clusters { grid-template-columns: minmax(0, 1fr); gap: 14px; margin-bottom: 14px; }
+  @media (min-width: 1730px) { :root[data-mode][data-view="all"] #clusters { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  :root[data-mode][data-view="internal"] .cluster:not(.internal),
+  :root[data-mode][data-view="dmz"] .cluster:not(.dmz) { display: none; }
+  :root[data-mode] .cluster, :root[data-mode] .cluster.internal, :root[data-mode] .cluster.dmz {
     background: var(--panel); border-radius: 10px; padding: 12px 12px 14px; box-shadow: var(--r-box);
   }
-  :root[data-palette="rss"] .cluster::before { display: none; }
-  :root[data-palette="rss"] .cluster-head { margin: 0 2px 10px; }
-  :root[data-palette="rss"] .cluster-head h2 { font-size: 16px; }
-  :root[data-palette="rss"] .stale-banner, :root[data-palette="rss"] .cluster-error { border-radius: 10px; font-size: 13px; }
+  :root[data-mode] .cluster::before { display: none; }
+  :root[data-mode] .cluster-head { margin: 0 2px 10px; }
+  :root[data-mode] .cluster-head h2 { font-size: 16px; }
+  :root[data-mode] .stale-banner, :root[data-mode] .cluster-error { border-radius: 10px; font-size: 13px; }
 
   /* nodes */
-  :root[data-palette="rss"] .node-strip { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 6px; margin-bottom: 10px; }
+  :root[data-mode] .node-strip { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 6px; margin-bottom: 10px; }
   @media (min-width: 1730px) {
-    :root[data-palette="rss"][data-view="all"] .node-strip { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); }
-    :root[data-palette="rss"][data-view="all"] .node-foot { display: none; }
+    :root[data-mode][data-view="all"] .node-strip { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); }
+    :root[data-mode][data-view="all"] .node-foot { display: none; }
   }
-  :root[data-palette="rss"] .node-card { background: var(--panel-2); border-color: transparent; border-radius: 7px; padding: 7px 10px 8px; }
-  :root[data-palette="rss"] .node-card.down { border-color: rgba(var(--danger-rgb),0.45); }
-  :root[data-palette="rss"] .node-name { font-size: 12.5px; font-weight: 600; }
-  :root[data-palette="rss"] .h-pre { display: none; }
-  :root[data-palette="rss"] .node-tag.lead { margin-left: auto; border: 0; padding: 0; font-size: 0; }
-  :root[data-palette="rss"] .node-tag.lead::after { content: "\2605"; font-size: 11px; color: var(--muted); }
-  :root[data-palette="rss"] .meter { grid-template-columns: 1.9rem 1fr 2.8rem; margin-top: 4px; font-size: 11px; }
-  :root[data-palette="rss"] .m-bar { height: 5px; background: color-mix(in srgb, var(--muted) 18%, transparent); }
-  :root[data-palette="rss"] .node-foot { margin-top: 5px; font-size: 11.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  :root[data-mode] .node-card { background: var(--panel-2); border-color: transparent; border-radius: 7px; padding: 7px 10px 8px; }
+  :root[data-mode] .node-card.down { border-color: rgba(var(--danger-rgb),0.45); }
+  :root[data-mode] .node-name { font-size: 12.5px; font-weight: 600; }
+  :root[data-mode] .h-pre { display: none; }
+  :root[data-mode] .node-tag.lead { margin-left: auto; border: 0; padding: 0; font-size: 0; }
+  :root[data-mode] .node-tag.lead::after { content: "\2605"; font-size: 11px; color: var(--muted); }
+  :root[data-mode] .meter { grid-template-columns: 1.9rem 1fr 2.8rem; margin-top: 4px; font-size: 11px; }
+  :root[data-mode] .m-bar { height: 5px; background: color-mix(in srgb, var(--muted) 18%, transparent); }
+  :root[data-mode] .node-foot { margin-top: 5px; font-size: 11.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
   /* stacks: the stack cards laid out as one RSS table per cluster */
-  :root[data-palette="rss"] .stack-list { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
-  :root[data-palette="rss"] .r-colhead, :root[data-palette="rss"] .stack-head {
+  :root[data-mode] .stack-list { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
+  :root[data-mode] .r-colhead, :root[data-mode] .stack-head {
     --cw-cpu: 4.6rem; --cw-mem: 6rem; --cw-act: 13.5rem;
     display: grid; grid-template-columns: minmax(0, 1fr) var(--cw-cpu) var(--cw-mem) var(--cw-act); gap: 10px; align-items: center;
   }
   @container (max-width: 759px) {
-    :root[data-palette="rss"] .r-colhead, :root[data-palette="rss"] .stack-head { --cw-cpu: 4rem; --cw-mem: 5.2rem; --cw-act: 7.4rem; }
-    :root[data-palette="rss"] .stack-actions .lbl { display: none; }
+    :root[data-mode] .r-colhead, :root[data-mode] .stack-head { --cw-cpu: 4rem; --cw-mem: 5.2rem; --cw-act: 7.4rem; }
+    :root[data-mode] .stack-actions .lbl { display: none; }
   }
-  :root[data-palette="rss"] .r-colhead {
+  :root[data-mode] .r-colhead {
     padding: 8px 12px; background: var(--r-head); border-bottom: 1px solid var(--border);
     font-size: 11px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: 0.06em;
   }
-  :root[data-palette="rss"] .r-colhead span:last-child { text-align: right; }
-  :root[data-palette="rss"] .stack-usage { display: contents; }
-  :root[data-palette="rss"] .stack-toggle { grid-column: 1; }
-  :root[data-palette="rss"] .u-chip.cpu { grid-column: 2; }
-  :root[data-palette="rss"] .u-chip.mem { grid-column: 3; }
-  :root[data-palette="rss"] .stack-actions { grid-column: 4; justify-content: flex-end; }
-  :root[data-palette="rss"] .stack-card,
-  :root[data-palette="rss"] .stack-card.st-transitioning,
-  :root[data-palette="rss"] .stack-card.st-partial { margin: 0; border: 0; border-bottom: 1px solid var(--border); border-radius: 0; background: transparent; }
-  :root[data-palette="rss"] .stack-card:last-child { border-bottom: 0; }
-  :root[data-palette="rss"] .stack-head { padding: 7px 12px 7px 8px; border-radius: 0; }
-  :root[data-palette="rss"] .stack-head:hover { background: color-mix(in srgb, var(--panel-2) 55%, transparent); }
-  :root[data-palette="rss"] .stack-card.expanded .stack-head { border-radius: 0; border-bottom: 0; }
-  :root[data-palette="rss"] .stack-card.st-transitioning .stack-head { box-shadow: inset 3px 0 var(--danger); }
-  :root[data-palette="rss"] .stack-card.st-partial .stack-head { box-shadow: inset 3px 0 var(--warn); }
-  :root[data-palette="rss"] .stack-name { font-size: 14px; font-weight: 600; }
-  :root[data-palette="rss"] .pill { padding: 1px 8px; font-size: 11.5px; line-height: 1.65; }
-  :root[data-palette="rss"] .pill .dotsm { display: none; }
-  :root[data-palette="rss"] .pill.down { background: var(--panel-2); color: var(--muted); }
-  :root[data-palette="rss"] .st-transitioning .pill.mid { background: rgba(var(--danger-rgb),0.16); color: var(--danger-text); }
-  :root[data-palette="rss"] .u-chip, :root[data-palette="rss"] .u-chip.cpu, :root[data-palette="rss"] .u-chip.mem {
+  :root[data-mode] .r-colhead span:last-child { text-align: right; }
+  :root[data-mode] .stack-usage { display: contents; }
+  :root[data-mode] .stack-toggle { grid-column: 1; }
+  :root[data-mode] .u-chip.cpu { grid-column: 2; }
+  :root[data-mode] .u-chip.mem { grid-column: 3; }
+  :root[data-mode] .stack-actions { grid-column: 4; justify-content: flex-end; }
+  :root[data-mode] .stack-card,
+  :root[data-mode] .stack-card.st-transitioning,
+  :root[data-mode] .stack-card.st-partial { margin: 0; border: 0; border-bottom: 1px solid var(--border); border-radius: 0; background: transparent; }
+  :root[data-mode] .stack-card:last-child { border-bottom: 0; }
+  :root[data-mode] .stack-head { padding: 7px 12px 7px 8px; border-radius: 0; }
+  :root[data-mode] .stack-head:hover { background: color-mix(in srgb, var(--panel-2) 55%, transparent); }
+  :root[data-mode] .stack-card.expanded .stack-head { border-radius: 0; border-bottom: 0; }
+  :root[data-mode] .stack-card.st-transitioning .stack-head { box-shadow: inset 3px 0 var(--danger); }
+  :root[data-mode] .stack-card.st-partial .stack-head { box-shadow: inset 3px 0 var(--warn); }
+  :root[data-mode] .stack-name { font-size: 14px; font-weight: 600; }
+  :root[data-mode] .pill { padding: 1px 8px; font-size: 11.5px; line-height: 1.65; }
+  :root[data-mode] .pill .dotsm { display: none; }
+  :root[data-mode] .pill.down { background: var(--panel-2); color: var(--muted); }
+  :root[data-mode] .st-transitioning .pill.mid { background: rgba(var(--danger-rgb),0.16); color: var(--danger-text); }
+  :root[data-mode] .u-chip, :root[data-mode] .u-chip.cpu, :root[data-mode] .u-chip.mem {
     width: auto; padding: 0 0 6px; background: none; border: 0; border-radius: 0; font-size: 12.5px; line-height: 1.4;
   }
-  :root[data-palette="rss"] .u-chip .u-k { display: none; }
-  :root[data-palette="rss"] .u-chip .u-v { margin-left: 0; font-weight: 500; }
-  :root[data-palette="rss"] .u-chip::before { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 4px; border-radius: 2px; background: var(--panel-2); }
-  :root[data-palette="rss"] .u-chip .u-bar { z-index: 1; height: 4px; border-radius: 2px; background: var(--muted); opacity: 0.7; }
-  :root[data-palette="rss"] .u-chip.mem .u-bar { opacity: 0.5; }
-  :root[data-palette="rss"] .u-chip.warm .u-bar { background: var(--warn); opacity: 1; }
-  :root[data-palette="rss"] .stack-actions button { padding: 4px 10px; font-size: 12.5px; }
+  :root[data-mode] .u-chip .u-k { display: none; }
+  :root[data-mode] .u-chip .u-v { margin-left: 0; font-weight: 500; }
+  :root[data-mode] .u-chip::before { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 4px; border-radius: 2px; background: var(--panel-2); }
+  :root[data-mode] .u-chip .u-bar { z-index: 1; height: 4px; border-radius: 2px; background: var(--muted); opacity: 0.7; }
+  :root[data-mode] .u-chip.mem .u-bar { opacity: 0.5; }
+  :root[data-mode] .u-chip.warm .u-bar { background: var(--warn); opacity: 1; }
+  :root[data-mode] .stack-actions button { padding: 4px 10px; font-size: 12.5px; }
   /* service table inside an expanded stack: an RSS table.list.compact */
-  :root[data-palette="rss"] .stack-body { padding: 2px 10px 10px 26px; background: color-mix(in srgb, var(--panel-2) 40%, var(--panel)); border-top: 1px solid var(--border); }
-  :root[data-palette="rss"] .stack-body table { margin-top: 8px; border: 1px solid var(--border); border-radius: 10px; border-collapse: separate; border-spacing: 0; overflow: hidden; background: var(--panel); }
-  :root[data-palette="rss"] .stack-body th { padding: 7px 10px; font-size: 11px; font-weight: 700; letter-spacing: 0.06em; background: var(--r-head); border-bottom: 1px solid var(--border); }
-  :root[data-palette="rss"] .stack-body td { padding: 7px 10px; font-size: 13px; }
-  :root[data-palette="rss"] .stack-body tbody tr { border-top: 0; }
-  :root[data-palette="rss"] .stack-body tbody tr + tr td { border-top: 1px solid var(--border); }
-  :root[data-palette="rss"] .svc-actions button { padding: 3px 8px; font-size: 12px; }
+  :root[data-mode] .stack-body { padding: 2px 10px 10px 26px; background: color-mix(in srgb, var(--panel-2) 40%, var(--panel)); border-top: 1px solid var(--border); }
+  :root[data-mode] .stack-body table { margin-top: 8px; border: 1px solid var(--border); border-radius: 10px; border-collapse: separate; border-spacing: 0; overflow: hidden; background: var(--panel); }
+  :root[data-mode] .stack-body th { padding: 7px 10px; font-size: 11px; font-weight: 700; letter-spacing: 0.06em; background: var(--r-head); border-bottom: 1px solid var(--border); }
+  :root[data-mode] .stack-body td { padding: 7px 10px; font-size: 13px; }
+  :root[data-mode] .stack-body tbody tr { border-top: 0; }
+  :root[data-mode] .stack-body tbody tr + tr td { border-top: 1px solid var(--border); }
+  :root[data-mode] .svc-actions button { padding: 3px 8px; font-size: 12px; }
   /* the service table sits indented inside the list, so it runs out of room sooner than the list itself */
-  @container (max-width: 899px) { :root[data-palette="rss"] .svc-actions .lbl { display: none; } }
-  @container (max-width: 999px) { :root[data-palette="rss"] .col-image { display: none; } }  /* the image is also in each service's ··· menu */
+  @container (max-width: 899px) { :root[data-mode] .svc-actions .lbl { display: none; } }
+  @container (max-width: 999px) { :root[data-mode] .col-image { display: none; } }  /* the image is also in each service's ··· menu */
   /* errors on first load: full width, no double frame */
-  :root[data-palette="rss"] .node-strip > .cluster-error, :root[data-palette="rss"] .node-strip > .empty { grid-column: 1 / -1; margin: 0; }
-  :root[data-palette="rss"] .stack-list > .cluster-error { margin: 0; border: 0; border-radius: 0; }
-  :root[data-palette="rss"] .stack-list > .empty { padding: 0.8rem 1rem; }
+  :root[data-mode] .node-strip > .cluster-error, :root[data-mode] .node-strip > .empty { grid-column: 1 / -1; margin: 0; }
+  :root[data-mode] .stack-list > .cluster-error { margin: 0; border: 0; border-radius: 0; }
+  :root[data-mode] .stack-list > .empty { padding: 0.8rem 1rem; }
 
   /* feedback, menus, dialogs */
-  :root[data-palette="rss"] #toasts { top: 64px; bottom: auto; flex-direction: column; }
-  :root[data-palette="rss"] .toast, :root[data-palette="rss"] .menu-pop, :root[data-palette="rss"] #drawer { border-radius: 10px; }
-  :root[data-palette="rss"] #drawer { border-radius: 10px 10px 0 0; }
+  :root[data-mode] #toasts { top: 64px; bottom: auto; flex-direction: column; }
+  :root[data-mode] .toast, :root[data-mode] .menu-pop, :root[data-mode] #drawer { border-radius: 10px; }
+  :root[data-mode] #drawer { border-radius: 10px 10px 0 0; }
   .r-dlg { padding: 1.3rem 1.4rem 1.1rem; }
   .r-dlg h3 { margin: 0 0 0.3rem; font-size: 1.05rem; }
   .r-dlg .hint { margin: 0 0 0.9rem; color: var(--muted); font-size: 0.82rem; }
@@ -1062,50 +687,45 @@
 
   /* small screens: the sidebar becomes a drawer, as in rss */
   @media (max-width: 900px) {
-    :root[data-palette="rss"] body { grid-template-columns: minmax(0, 1fr); }
-    :root[data-palette="rss"] .r-side { position: fixed; left: 0; top: 0; width: 264px; transform: translateX(-100%); transition: transform 0.2s ease; box-shadow: 0 0 40px rgba(0,0,0,0.4); z-index: 35; }
-    :root[data-palette="rss"] body.r-nav-open .r-side { transform: none; }
-    :root[data-palette="rss"] body.r-nav-open .r-scrim { display: block; position: fixed; inset: 0; z-index: 25; background: rgba(0,0,0,0.4); }
-    :root[data-palette="rss"] .r-menu { display: grid; }
-    :root[data-palette="rss"] .r-top { padding: 8px 14px; flex-wrap: wrap; }
-    :root[data-palette="rss"] main { padding: 14px 12px 96px; }
-    :root[data-palette="rss"] .r-strip { grid-auto-flow: row; grid-template-columns: repeat(2, minmax(0, 1fr)); }
-    :root[data-palette="rss"] .r-strip > :nth-child(odd) { border-left: 0; }
-    :root[data-palette="rss"] .r-strip > :nth-child(n+3) { border-top: 1px solid var(--border); }
+    :root[data-mode] .r-top { padding: 8px 14px; flex-wrap: wrap; }
+    :root[data-mode] main { padding: 14px 12px 96px; }
+    :root[data-mode] .r-strip { grid-auto-flow: row; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    :root[data-mode] .r-strip > :nth-child(odd) { border-left: 0; }
+    :root[data-mode] .r-strip > :nth-child(n+3) { border-top: 1px solid var(--border); }
   }
 
   /* phones: topbar in two rows, strip label over value, each stack row on two lines */
   @media (max-width: 600px) {
-    :root[data-palette="rss"] .r-top { gap: 6px 10px; padding: 6px 10px 8px; }
-    :root[data-palette="rss"] .r-tools { order: 3; width: 100%; margin-left: 0; gap: 10px; }
-    :root[data-palette="rss"] .r-tools .search { flex: 1 1 auto; min-width: 0; order: 2; }
-    :root[data-palette="rss"] .r-tools .search input { width: 100%; max-width: none; }
-    :root[data-palette="rss"] .r-tools .toggle { order: 1; white-space: nowrap; font-size: 13px; }
-    :root[data-palette="rss"] main { padding: 10px 8px 96px; }
-    :root[data-palette="rss"] .r-strip { margin-bottom: 10px; }
-    :root[data-palette="rss"] .r-strip > * { flex-direction: column; align-items: flex-start; gap: 1px; padding: 8px 12px; }
-    :root[data-palette="rss"] .r-strip .value { white-space: normal; line-height: 1.3; }
-    :root[data-palette="rss"] .cluster, :root[data-palette="rss"] .cluster.internal, :root[data-palette="rss"] .cluster.dmz { padding: 10px 8px 10px; }
-    :root[data-palette="rss"] .node-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    :root[data-mode] .r-top { gap: 6px 10px; padding: 6px 10px 8px; }
+    :root[data-mode] .r-tools { order: 3; width: 100%; margin-left: 0; gap: 10px; }
+    :root[data-mode] .r-tools .search { flex: 1 1 auto; min-width: 0; order: 2; }
+    :root[data-mode] .r-tools .search input { width: 100%; max-width: none; }
+    :root[data-mode] .r-tools .toggle { order: 1; white-space: nowrap; font-size: 13px; }
+    :root[data-mode] main { padding: 10px 8px 96px; }
+    :root[data-mode] .r-strip { margin-bottom: 10px; }
+    :root[data-mode] .r-strip > * { flex-direction: column; align-items: flex-start; gap: 1px; padding: 8px 12px; }
+    :root[data-mode] .r-strip .value { white-space: normal; line-height: 1.3; }
+    :root[data-mode] .cluster, :root[data-mode] .cluster.internal, :root[data-mode] .cluster.dmz { padding: 10px 8px 10px; }
+    :root[data-mode] .node-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   }
   @container (max-width: 560px) {
-    :root[data-palette="rss"] .r-colhead { display: none; }
-    :root[data-palette="rss"] .stack-head {
+    :root[data-mode] .r-colhead { display: none; }
+    :root[data-mode] .stack-head {
       grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; grid-template-areas: "t t a" "c m a";
       gap: 2px 10px; padding: 8px 10px 9px 6px;
     }
-    :root[data-palette="rss"] .stack-toggle { grid-area: t; flex-wrap: wrap; gap: 2px 8px; padding: 2px 4px; }
-    :root[data-palette="rss"] .stack-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    :root[data-palette="rss"] .u-chip.cpu { grid-area: c; margin-left: 18px; }
-    :root[data-palette="rss"] .u-chip.mem { grid-area: m; }
-    :root[data-palette="rss"] .u-chip .u-k { display: inline; margin-right: 4px; }
-    :root[data-palette="rss"] .stack-actions { grid-area: a; }
-    :root[data-palette="rss"] .stack-actions button { padding: 4px 8px; }
-    :root[data-palette="rss"] .stack-body { padding: 0 6px 8px; }
-    :root[data-palette="rss"] .svc-actions button { padding: 3px 6px; }
-    :root[data-palette="rss"] .svc-actions button + button { margin-left: 2px; }
-    :root[data-palette="rss"] .stack-body th, :root[data-palette="rss"] .stack-body td { padding: 6px 6px; }
-    :root[data-palette="rss"] .stack-body th:first-child, :root[data-palette="rss"] .stack-body td:first-child { padding-left: 9px; }
+    :root[data-mode] .stack-toggle { grid-area: t; flex-wrap: wrap; gap: 2px 8px; padding: 2px 4px; }
+    :root[data-mode] .stack-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    :root[data-mode] .u-chip.cpu { grid-area: c; margin-left: 18px; }
+    :root[data-mode] .u-chip.mem { grid-area: m; }
+    :root[data-mode] .u-chip .u-k { display: inline; margin-right: 4px; }
+    :root[data-mode] .stack-actions { grid-area: a; }
+    :root[data-mode] .stack-actions button { padding: 4px 8px; }
+    :root[data-mode] .stack-body { padding: 0 6px 8px; }
+    :root[data-mode] .svc-actions button { padding: 3px 6px; }
+    :root[data-mode] .svc-actions button + button { margin-left: 2px; }
+    :root[data-mode] .stack-body th, :root[data-mode] .stack-body td { padding: 6px 6px; }
+    :root[data-mode] .stack-body th:first-child, :root[data-mode] .stack-body td:first-child { padding-left: 9px; }
   }
 
   @media (prefers-reduced-motion: reduce) {
@@ -1114,99 +734,39 @@
   }
 </style>
 </head>
-<body>
-<aside class="r-side" id="rSide" aria-label="Sidebar">
-  <div class="r-brand"><span class="r-logo" aria-hidden="true">SC</span><span>stackCTL<small>Docker Swarm</small></span></div>
-  <div class="r-actions"><button type="button" class="solid-primary" data-r="deploy">+ Deploy stack</button></div>
-  <nav class="r-nav" aria-label="Clusters">
-    <div class="r-group"><a href="#" data-view="all"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7.5" height="7.5" rx="1.5"/><rect x="13.5" y="3" width="7.5" height="7.5" rx="1.5"/><rect x="3" y="13.5" width="7.5" height="7.5" rx="1.5"/><rect x="13.5" y="13.5" width="7.5" height="7.5" rx="1.5"/></svg><span class="t">All clusters</span><b id="rnb-all" hidden></b></a></div>
-    <div class="r-group"><div class="r-label">Clusters</div><div id="rClusterNav"></div></div>
-    <div class="r-group"><div class="r-label">Tools</div>
-      <button type="button" data-r="activity"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg><span class="t">Activity</span><b id="rnb-act" hidden></b></button>
-      <button type="button" data-r="deploy"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3"/><path d="m7 8 5-5 5 5"/><path d="M4 21h16"/></svg><span class="t">Deploy</span></button>
-    </div>
-  </nav>
-  <div class="r-foot"><div class="r-foot-ctl" id="rFootCtl"></div><div id="rStatus"></div></div>
-</aside>
-<div class="r-scrim" data-r="close"></div>
-<div class="r-main">
-<header class="r-top">
-  <button type="button" class="r-menu" data-r="menu" aria-label="Menu" aria-controls="rSide">&#9776;</button>
-  <div class="r-crumbs" id="rCrumbs"></div>
-  <div class="r-tools" id="rTools"></div>
-</header>
-<header class="top">
-  <div class="brand">
-    <h1>stackCTL</h1>
-    <div class="sub">Internal Docker management system</div>
-  </div>
-  <div class="tools" id="topTools">
+<body data-shell-app="docker">
+{% set nav_here = namespace(label=none) %}
+{% for it in shell_menu["items"] %}{% if it.active %}{% set nav_here.label = it.label %}{% endif %}{% endfor %}
+<script type="application/json" id="shell-menu">{{ shell_menu|tojson }}</script>
+
+<div class="shell">
+<aside id="shell-side"></aside>
+<div class="shell-scrim" data-shell-close></div>
+<div class="main r-main">
+<header class="topbar r-top">
+  <button type="button" class="icon-btn r-menu" data-shell-toggle aria-label="Menu">&#9776;</button>
+  <div class="r-crumbs" id="rCrumbs">Docker / <b>{{ nav_here.label or "All clusters" }}</b></div>
+  <div class="r-tools" id="rTools">
+    <label class="toggle" id="ctlProblems" title="Show only stacks that are transitioning or partially running">
+      <input type="checkbox" id="problemsOnly"> Needs attention
+    </label>
     <label class="search" id="ctlSearch">
       <span class="sr">Filter stacks, services and images</span>
       <input type="search" id="filter" placeholder="Filter stacks, services, images" autocomplete="off" spellcheck="false">
       <kbd aria-hidden="true">/</kbd>
     </label>
-    <label class="toggle" id="ctlProblems" title="Show only stacks that are transitioning or partially running">
-      <input type="checkbox" id="problemsOnly"> Needs attention
-    </label>
-    <details class="menu palette-menu" data-menu="palette" id="ctlPalette">
-      <summary title="Colour scheme" aria-label="Colour scheme">
-        <span class="sw" aria-hidden="true"><i style="background:var(--internal)"></i><i style="background:var(--dmz)"></i><i style="background:var(--ok)"></i></span>
-        <span id="paletteName">Classic</span><span class="caret" aria-hidden="true">&#9662;</span>
-      </summary>
-      <div class="menu-pop" role="menu" aria-label="Colour scheme">
-        <button type="button" role="menuitemradio" data-palette-choice="slate" data-label="Slate">
-          <span class="sw" aria-hidden="true"><i style="background:#2F6FD0"></i><i style="background:#7A52C7"></i><i style="background:#1F8A4C"></i></span>
-          <span class="pal-text"><b>Slate + signal</b><small>Blue internal, violet DMZ</small></span>
-        </button>
-        <button type="button" role="menuitemradio" data-palette-choice="classic" data-label="Classic">
-          <span class="sw" aria-hidden="true"><i style="background:#4F8058"></i><i style="background:#B4694B"></i><i style="background:#B8862E"></i></span>
-          <span class="pal-text"><b>Classic</b><small>The original green and terracotta</small></span>
-        </button>
-        <button type="button" role="menuitemradio" data-palette-choice="sage" data-label="Sage">
-          <span class="sw" aria-hidden="true"><i style="background:#3F7A4D"></i><i style="background:#8A4F7D"></i><i style="background:#A8741A"></i></span>
-          <span class="pal-text"><b>Refined sage</b><small>Sage internal, plum DMZ</small></span>
-        </button>
-        <button type="button" role="menuitemradio" data-palette-choice="graphite" data-label="Graphite">
-          <span class="sw" aria-hidden="true"><i style="background:#2BB3A3"></i><i style="background:#F08A4B"></i><i style="background:#5CC98A"></i></span>
-          <span class="pal-text"><b>Graphite + teal</b><small>Teal internal, orange DMZ</small></span>
-        </button>
-        <button type="button" role="menuitemradio" data-palette-choice="rss" data-label="RSS">
-          <span class="sw" aria-hidden="true"><i style="background:#e03b3f"></i><i style="background:#8aa0c8"></i><i style="background:#d0896a"></i></span>
-          <span class="pal-text"><b>RSS</b><small>Sidebar layout of the rss and certs apps</small></span>
-        </button>
-      </div>
-    </details>
-    <div class="theme-switch" id="ctlTheme" role="group" aria-label="Light or dark">
-      <button type="button" data-theme-choice="system" title="Follow system theme" aria-label="System theme">&#9680;</button>
-      <button type="button" data-theme-choice="light" title="Light theme" aria-label="Light theme">&#9728;&#xFE0E;</button>
-      <button type="button" data-theme-choice="dark" title="Dark theme" aria-label="Dark theme">&#9790;</button>
-    </div>
+    <button type="button" class="r-btn" data-r="activity">Activity<b id="rnb-act" hidden></b></button>
+    <button type="button" class="r-btn solid-primary" data-r="deploy">+ Deploy stack</button>
+    <div id="rStatus"></div>
   </div>
 </header>
 
-<main>
+<main class="page">
   <div class="r-strip" id="rStrip" aria-label="Summary"></div>
   <div id="clusters"></div>
 
-  <section class="deploy-box" id="deployBox" aria-labelledby="deployTitle">
-    <div class="title" id="deployTitle">Deploy a new stack</div>
-    <div class="hint">To update an existing stack, use <b>&middot;&middot;&middot; &rarr; Redeploy</b> on its card.</div>
-    <div class="deploy-row" id="deployRow">
-      <label class="sr" for="deployCluster">Cluster</label>
-      <select id="deployCluster">
-        {%- for key, c in clusters.items() %}
-        <option value="{{ key }}">{{ c.label }}</option>
-        {%- endfor %}
-      </select>
-      <label class="sr" for="deployFile">Compose file</label>
-      <select id="deployFile"></select>
-      <label class="sr" for="deployStackName">Stack name</label>
-      <input type="text" id="deployStackName" placeholder="stack name" autocomplete="off" spellcheck="false">
-      <button type="button" class="primary" id="deployBtn"><span class="ico" aria-hidden="true">&#8679;</span><span class="lbl">Deploy</span></button>
-    </div>
-  </section>
 </main>
+</div>
 </div>
 
 <div id="toasts" aria-live="polite"></div>
@@ -1237,7 +797,21 @@
   <div class="r-dlg">
     <h3 id="deployDlgTitle">Deploy a new stack</h3>
     <p class="hint">To update an existing stack, use <b>&middot;&middot;&middot; &rarr; Redeploy</b> on its row.</p>
-    <div id="deployDlgBody"></div>
+    <div id="deployDlgBody">
+      <div class="deploy-row" id="deployRow">
+        <label class="sr" for="deployCluster">Cluster</label>
+        <select id="deployCluster">
+          {%- for key, c in clusters.items() %}
+          <option value="{{ key }}">{{ c.label }}</option>
+          {%- endfor %}
+        </select>
+        <label class="sr" for="deployFile">Compose file</label>
+        <select id="deployFile"></select>
+        <label class="sr" for="deployStackName">Stack name</label>
+        <input type="text" id="deployStackName" placeholder="stack name" autocomplete="off" spellcheck="false">
+        <button type="button" class="primary" id="deployBtn"><span class="ico" aria-hidden="true">&#8679;</span><span class="lbl">Deploy</span></button>
+      </div>
+    </div>
     <div class="dlg-actions"><button type="button" data-r="deploy-close">Close</button></div>
   </div>
 </dialog>
@@ -1250,7 +824,8 @@ const LABELS = {
 };
 const CLUSTERS = Object.keys(LABELS);
 const SHORT = { internal: 'Internal', dmz: 'DMZ' };   // sidebar / breadcrumb names in the RSS design
-const isRss = () => document.documentElement.dataset.palette === 'rss';
+const VIEW = document.documentElement.dataset.view;   // all | internal | dmz, set server-side per route
+const ROOT = document.querySelector('meta[name="app-root"]').content;   // '/docker' behind the shell proxy
 // Idle polling is slow to keep server load down; while an action is running or
 // any service is converging, poll fast so the change shows up promptly.
 const POLL_MS = 20000;
@@ -1307,7 +882,7 @@ function shortImage(img) { return String(img || '').split('@')[0].split('/').pop
 // page) come back as {error, ok:false} so one bad call can't stall polling.
 async function api(path, opts) {
   try {
-    const res = await fetch(path, opts);
+    const res = await fetch(ROOT + path, opts);
     const text = await res.text();
     try { return JSON.parse(text); }
     catch { return { ok: false, error: `HTTP ${res.status}`, output: `HTTP ${res.status}` }; }
@@ -1354,8 +929,8 @@ function portsHtml(svc) {
     byPort.get(k).push(r);
   }
   const badges = [...byPort].map(([port, rs]) => {
-    const url = `${rs[0].https ? 'https' : 'http'}://${rs[0].host}`;
-    return `<a class="p-pub" href="${esc(url)}" target="_blank" rel="noopener" title="${esc(`Traefik: ${rs.map(r => r.host).join(', ')}`)}">${esc(port)}</a>`;
+    const url = `${rs[0].https ? 'https' : 'http'}://${rs[0].host}${rs[0].path || ''}`;
+    return `<a class="p-pub" href="${esc(url)}" target="_blank" rel="noopener" title="${esc(`Traefik: ${rs.map(r => r.host + (r.path || '')).join(', ')}`)}">${esc(port)}</a>`;
   });
   // Published ports: one badge per external port showing just the number;
   // container port, protocol(s) and mode go in the tooltip. Host-mode ports
@@ -1534,7 +1109,7 @@ function renderNodes(c) {
     }
     // In the RSS design the details line is hidden in narrow tiles, so it also goes in the tooltip.
     const tips = [m.approx ? 'Approximate: sum of container usage from docker stats, not host-wide' : '',
-                  isRss() && details ? `${n.Hostname}: ${details}` : ''].filter(Boolean);
+                  details ? `${n.Hostname}: ${details}` : ''].filter(Boolean);
     const title = tips.length ? ` title="${esc(tips.join('. '))}"` : '';
     const host = /^docker-./.test(n.Hostname) ? `<span class="h-pre">docker-</span>${esc(n.Hostname.slice(7))}` : esc(n.Hostname);
     html += `<div class="node-card${healthy ? '' : ' down'}"${title}>
@@ -1563,7 +1138,7 @@ function renderStacks(c) {
 
   const q = filterQ;
   const svcMatches = svc => !!q && (svc.Name.toLowerCase().includes(q) || (svc.Image || '').toLowerCase().includes(q)
-    || (svc.Routes || []).some(r => r.host.toLowerCase().includes(q) || String(r.port) === q)
+    || (svc.Routes || []).some(r => (r.host + (r.path || '')).toLowerCase().includes(q) || String(r.port) === q)
     || (svc.Published || []).some(p => String(p.published) === q || String(p.target) === q));
   let rows = data.map(s => ({ s, agg: aggregateStatus(s.services), key: `${c}:${s.Name}` }));
 
@@ -2142,56 +1717,22 @@ function suggestStackName() {
   input.classList.remove('invalid');
 }
 
-// ---------- RSS design: sidebar, topbar, summary strip ----------
-// The filter, Needs attention toggle, design menu, theme switch and deploy row
-// exist once; this moves them between the classic header and the RSS shell.
-function placeControls() {
-  if (isRss()) {
-    $('rTools').append($('ctlProblems'), $('ctlSearch'));
-    $('rFootCtl').append($('ctlPalette'), $('ctlTheme'));
-    $('deployDlgBody').append($('deployRow'));
-  } else {
-    $('topTools').append($('ctlSearch'), $('ctlProblems'), $('ctlPalette'), $('ctlTheme'));
-    $('deployBox').append($('deployRow'));
-    if ($('deployDlg').open) $('deployDlg').close();
-    document.body.classList.remove('r-nav-open');
-  }
-}
-
-function setView(v) {
-  document.documentElement.dataset.view = v;
-  store('stackctl.view', v);
-  document.body.classList.remove('r-nav-open');
-  renderShell();
-  window.scrollTo({ top: 0 });
-}
-
+// ---------- page chrome: summary strip, cluster status ----------
+// The sidebar and its cluster links come from the shell (real hrefs per view);
+// this only fills the strip and the status line in the topbar.
 function setBadge(b, n) { b.hidden = !n; b.textContent = n || ''; }
 
 function renderShell() {
-  if (!isRss()) return;
-  const view = document.documentElement.dataset.view;
-  const shown = CLUSTERS.includes(view) ? [view] : CLUSTERS;
+  const shown = CLUSTERS.includes(VIEW) ? [VIEW] : CLUSTERS;
   const badOf = c => (S.stacks[c] || []).flatMap(s => s.services || []).filter(isUnhealthy).length;
-  let total = 0;
   for (const c of CLUSTERS) {
-    const bad = badOf(c);
-    total += bad;
-    setBadge($(`rnb-${c}`), bad);
     const err = S.stacksErr[c] || S.nodesErr[c];
     const st = $(`rst-${c}`);
     st.classList.toggle('failing', !!err);
     st.querySelector('span').textContent = `${SHORT[c] || LABELS[c]} ${err ? `failing since ${fmtTime(S.failSince[c])}`
       : S.checkedAt[c] ? `checked ${fmtTime(S.checkedAt[c])}` : 'connecting…'}`;
   }
-  setBadge($('rnb-all'), total);
   setBadge($('rnb-act'), unreadFails);
-  for (const a of document.querySelectorAll('.r-nav [data-view]')) {
-    const on = a.dataset.view === (CLUSTERS.includes(view) ? view : 'all');
-    a.classList.toggle('on', on);
-    if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
-  }
-  $('rCrumbs').innerHTML = `Clusters / <b>${esc(CLUSTERS.includes(view) ? SHORT[view] || LABELS[view] : 'All')}</b>`;
 
   const stacks = shown.flatMap(c => S.stacks[c] || []);
   const aggs = stacks.map(s => aggregateStatus(s.services));
@@ -2212,31 +1753,23 @@ function renderShell() {
 }
 
 function initShell() {
-  $('rClusterNav').innerHTML = CLUSTERS.map(c =>
-    `<a href="#" data-view="${esc(c)}"><i class="cl-dot ${esc(c)}"></i><span class="t">${esc(SHORT[c] || LABELS[c])}</span><b id="rnb-${esc(c)}" hidden></b></a>`).join('');
   $('rStatus').innerHTML = CLUSTERS.map(c =>
     `<div class="r-status" id="rst-${esc(c)}"><i class="r-dot" aria-hidden="true"></i><span></span></div>`).join('');
   document.addEventListener('click', e => {
-    const v = e.target.closest('a[data-view]');   // not bare [data-view]: <html> carries it too
-    if (v) { e.preventDefault(); setView(v.dataset.view); return; }
     const r = e.target.closest('[data-r]');
     if (!r) return;
     e.preventDefault();
     switch (r.dataset.r) {
       case 'deploy':
-        document.body.classList.remove('r-nav-open');
         $('deployDlg').showModal();
         $('deployFile').focus();
         break;
       case 'deploy-close': $('deployDlg').close(); break;
       case 'activity': $('drawer').open = !$('drawer').open; break;
       case 'attention': { const po = $('problemsOnly'); po.checked = !po.checked; po.dispatchEvent(new Event('change')); break; }
-      case 'menu': document.body.classList.toggle('r-nav-open'); break;
-      case 'close': document.body.classList.remove('r-nav-open'); break;
     }
   });
   $('deployDlg').addEventListener('click', e => { if (e.target === $('deployDlg')) $('deployDlg').close(); });
-  placeControls();
 }
 
 // ---------- wiring ----------
@@ -2283,44 +1816,6 @@ function init() {
   const po = $('problemsOnly');
   po.checked = problemsOnly;
   po.addEventListener('change', () => { problemsOnly = po.checked; store('stackctl.problemsOnly', problemsOnly); CLUSTERS.forEach(renderStacks); renderShell(); });
-
-  // Light/dark switch and palette picker. The head script owns the actual
-  // data-mode / data-palette attributes (window.stackctlTheme); these only
-  // store the choice and keep the controls' pressed/checked state in sync.
-  const syncModeButtons = choice => {
-    for (const b of document.querySelectorAll('[data-theme-choice]')) b.setAttribute('aria-pressed', b.dataset.themeChoice === choice);
-  };
-  syncModeButtons(load('stackctl.theme', 'system'));
-  for (const b of document.querySelectorAll('[data-theme-choice]')) {
-    b.addEventListener('click', () => {
-      const choice = b.dataset.themeChoice;
-      store('stackctl.theme', choice);
-      window.stackctlTheme.mode(choice);
-      syncModeButtons(choice);
-    });
-  }
-
-  const syncPalette = () => {
-    const current = document.documentElement.dataset.palette;
-    for (const b of document.querySelectorAll('[data-palette-choice]')) {
-      const on = b.dataset.paletteChoice === current;
-      b.setAttribute('aria-checked', on);
-      if (on) $('paletteName').textContent = b.dataset.label;
-    }
-  };
-  syncPalette();
-  for (const b of document.querySelectorAll('[data-palette-choice]')) {
-    b.addEventListener('click', () => {
-      store('stackctl.palette', b.dataset.paletteChoice);
-      window.stackctlTheme.palette(b.dataset.paletteChoice);
-      syncPalette();
-      placeControls();
-      renderAll();
-      const menu = b.closest('details');
-      menu.open = false;
-      menu.querySelector('summary').focus();
-    });
-  }
 
   document.addEventListener('keydown', e => {
     const typing = /^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName);

@@ -13,9 +13,13 @@ from urllib.parse import urlsplit, quote
 from concurrent.futures import ThreadPoolExecutor
 
 import yaml
-from flask import Flask, jsonify, request, render_template
+from flask import Flask, jsonify, request, render_template, url_for
+from werkzeug.middleware.proxy_fix import ProxyFix
 
 app = Flask(__name__)
+# Served under /docker by the homelab shell's proxy: trust its X-Forwarded-* headers
+# (Prefix becomes SCRIPT_NAME, so url_for and request.script_root carry /docker).
+app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1, x_prefix=1)
 
 CONFIGS_ROOT = "/mnt/docker/configs"
 STATE_FILE = "/data/state.json"
@@ -96,6 +100,7 @@ CID_MAP_MIN_REFRESH_S = 20
 # URLs there name the Swarm service directly, e.g. http://monitoring_grafana:3000.
 TRAEFIK_DYNAMIC_DIRS = {"internal": "proxy-int/dynamic", "dmz": "proxy-ext/dynamic"}
 HOST_RULE_RE = re.compile(r"Host\(\s*`([^`]+)`\s*\)")
+PATH_RULE_RE = re.compile(r"PathPrefix\(\s*`([^`]+)`\s*\)")
 _traefik_cache = {}  # cluster -> (mtimes_signature, routes)
 _traefik_lock = threading.Lock()
 
@@ -348,13 +353,14 @@ def list_services(cluster, stack):
     return [annotate_service(s) for s in services], None
 
 
-def _add_route(routes, target, host, port, https):
+def _add_route(routes, target, host, port, https, path=""):
+    path = (path or "").rstrip("/")
     lst = routes.setdefault(target, [])
     for r in lst:
-        if r["host"] == host and r["port"] == port:
+        if r["host"] == host and r["port"] == port and r["path"] == path:
             r["https"] = r["https"] or https
             return
-    lst.append({"host": host, "port": port, "https": https})
+    lst.append({"host": host, "port": port, "https": https, "path": path})
 
 
 def _router_is_https(router):
@@ -363,7 +369,7 @@ def _router_is_https(router):
 
 
 def traefik_file_routes(cluster):
-    """Swarm service name -> [{host, port, https}] from the proxy's dynamic
+    """Swarm service name -> [{host, port, https, path}] from the proxy's dynamic
     YAML files. Re-parsed only when a file changes. Routes whose backend is
     an IP (Plex, Home Assistant, ...) simply don't match any service."""
     rel = TRAEFIK_DYNAMIC_DIRS.get(cluster)
@@ -409,26 +415,31 @@ def traefik_file_routes(cluster):
         for http in docs:
             for router in (http.get("routers") or {}).values():
                 router = router or {}
-                hosts = HOST_RULE_RE.findall(str(router.get("rule", "")))
+                rule = str(router.get("rule", ""))
+                hosts = HOST_RULE_RE.findall(rule)
+                paths = PATH_RULE_RE.findall(rule)
                 svc_name = str(router.get("service", "")).split("@")[0]
                 for target, port in backends.get(svc_name, []):
                     for h in hosts:
-                        _add_route(routes, target, h, port, _router_is_https(router))
+                        # A PathPrefix rule makes the route host + path; one route per path.
+                        for pth in paths or [""]:
+                            _add_route(routes, target, h, port, _router_is_https(router), pth)
         _traefik_cache[cluster] = (sig, routes)
         return routes
 
 
 def traefik_label_routes(labels):
-    """[{host, port, https}] from a service's own traefik.* deploy labels."""
+    """[{host, port, https, path}] from a service's own traefik.* deploy labels."""
     if not labels or str(labels.get("traefik.enable", "true")).lower() == "false":
         return []
     routers, ports = {}, []
     for k, v in labels.items():
         parts = k.split(".")
         if len(parts) >= 5 and parts[:3] == ["traefik", "http", "routers"]:
-            r = routers.setdefault(parts[3], {"hosts": [], "https": False})
+            r = routers.setdefault(parts[3], {"hosts": [], "paths": [], "https": False})
             if parts[4] == "rule":
                 r["hosts"] += HOST_RULE_RE.findall(v)
+                r["paths"] += PATH_RULE_RE.findall(v)
             elif parts[4] == "entrypoints" and "websecure" in v:
                 r["https"] = True
             elif parts[4] == "tls" and v.lower() != "false":  # tls=true or tls.certresolver=...
@@ -442,7 +453,8 @@ def traefik_label_routes(labels):
     out = {}
     for r in routers.values():
         for h in r["hosts"]:
-            _add_route(out, "x", h, port, r["https"])
+            for pth in r["paths"] or [""]:
+                _add_route(out, "x", h, port, r["https"], pth)
     return out.get("x", [])
 
 
@@ -780,9 +792,66 @@ def parse_request(*fields):
     return values, None
 
 
-@app.route("/")
-def index():
-    return render_template("index.html", clusters=CLUSTERS)
+VIEWS = (("all", "All clusters"), ("internal", "Internal"), ("dmz", "DMZ"))
+
+
+def menu_payload(active_view):
+    """The shell menu (see AGENTS.md, "The menu contract"). active_view is
+    all | internal | dmz, or None for /api/menu. Pages embed it with an empty
+    summary and no badges so rendering never waits on Docker; only GET /api/menu
+    reads the stacks cache for both clusters. Never raises."""
+    summary, badges = [], {}
+    if active_view is None:
+        try:
+            summary, badges = _menu_summary()
+        except Exception:  # the menu must never 500
+            summary, badges = [], {}
+    items = []
+    for view, label in VIEWS:
+        n = badges.get(view)
+        items.append({"group": None, "label": label, "url": url_for("view_page", view=view),
+                      "icon": view, "active": view == active_view,
+                      "badge": n or None, "badge_class": "due" if n else ""})
+    return {"app": "docker", "items": items, "settings": None, "summary": summary}
+
+
+def _menu_summary():
+    def stacks_of(c):
+        try:
+            return cached(("stacks", c), TTL_STACKS, lambda: compute_stacks(c))
+        except Exception as e:  # one broken cluster must not hide the other
+            return {"error": str(e)}, 502
+
+    with ThreadPoolExecutor(max_workers=len(CLUSTERS)) as pool:
+        results = dict(zip(CLUSTERS, pool.map(stacks_of, CLUSTERS)))
+    stacks = bad = 0
+    unreachable, badges = [], {}
+    for c, (payload, status) in results.items():
+        if status != 200 or not isinstance(payload, dict) or "stacks" not in payload:
+            unreachable.append(c)
+            continue
+        rows = payload["stacks"]
+        stacks += len(rows)
+        badges[c] = sum(1 for s in rows for svc in s.get("services", [])
+                        if svc.get("Desired", 0) > 0 and svc.get("Running") != svc.get("Desired"))
+        bad += badges[c]
+    badges["all"] = bad
+    summary = [{"label": "Stacks", "value": stacks, "level": "ok"},
+               {"label": "Unhealthy", "value": bad, "level": "due" if bad else "ok"}]
+    summary += [{"label": f"{c} unreachable", "value": "!", "level": "warn"} for c in unreachable]
+    return summary, badges
+
+
+@app.route("/", defaults={"view": "all"})
+@app.route("/internal", defaults={"view": "internal"})
+@app.route("/dmz", defaults={"view": "dmz"})
+def view_page(view):
+    return render_template("index.html", clusters=CLUSTERS, view=view, shell_menu=menu_payload(view))
+
+
+@app.route("/api/menu")
+def api_menu():
+    return jsonify(menu_payload(None))
 
 
 def cached_route(kind, ttl, compute):

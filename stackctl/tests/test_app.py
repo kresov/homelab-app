@@ -1,0 +1,98 @@
+import re
+from pathlib import Path
+
+import app as app_module
+
+P = {"HTTP_X_FORWARDED_PREFIX": "/docker"}
+TEMPLATE = Path(__file__).parents[1] / "templates/index.html"
+
+
+def test_traefik_path_prefix_route(tmp_path, monkeypatch):
+    d = tmp_path / "proxy-int/dynamic"
+    d.mkdir(parents=True)
+    (d / "homelab.yml").write_text("""http:
+  routers:
+    certs: {rule: "Host(`homelab.home.vinscak.net`) && (Path(`/certs`) || PathPrefix(`/certs/`))", entryPoints: [websecure], tls: {}, service: certs}
+  services:
+    certs: {loadBalancer: {servers: [{url: "http://certs_web:8000"}]}}
+""")
+    monkeypatch.setattr(app_module, "CONFIGS_ROOT", str(tmp_path))
+    app_module._traefik_cache.clear()
+    assert app_module.traefik_file_routes("internal")["certs_web"] == [
+        {"host": "homelab.home.vinscak.net", "port": 8000, "https": True, "path": "/certs"}]
+
+
+def test_host_only_route_has_empty_path(tmp_path, monkeypatch):
+    d = tmp_path / "proxy-int/dynamic"
+    d.mkdir(parents=True)
+    (d / "x.yml").write_text("""http:
+  routers:
+    x: {rule: "Host(`x.home.vinscak.net`)", entryPoints: [websecure], service: x}
+  services:
+    x: {loadBalancer: {servers: [{url: "http://x_web:80"}]}}
+""")
+    monkeypatch.setattr(app_module, "CONFIGS_ROOT", str(tmp_path))
+    app_module._traefik_cache.clear()
+    assert app_module.traefik_file_routes("internal")["x_web"] == [
+        {"host": "x.home.vinscak.net", "port": 80, "https": True, "path": ""}]
+
+
+def test_dmz_view_route(client):
+    html = client.get("/dmz", environ_base=P).get_data(as_text=True)
+    assert 'data-view="dmz"' in html and '<meta name="app-root" content="/docker">' in html
+
+
+def test_all_and_internal_views(client):
+    assert 'data-view="all"' in client.get("/").get_data(as_text=True)
+    assert 'data-view="internal"' in client.get("/internal").get_data(as_text=True)
+
+
+def test_embedded_menu_has_empty_summary(client):
+    html = client.get("/internal", environ_base=P).get_data(as_text=True)
+    raw = re.search(r'<script type="application/json" id="shell-menu">(.*?)</script>', html, re.S).group(1)
+    import json
+    m = json.loads(raw.replace("\u0026", "&"))
+    assert m["app"] == "docker" and m["summary"] == [] and m["settings"] is None
+    assert [i["active"] for i in m["items"]] == [False, True, False]
+    assert [i["icon"] for i in m["items"]] == ["all", "internal", "dmz"]
+
+
+def test_menu_summary(client, monkeypatch):
+    monkeypatch.setattr(app_module, "compute_stacks", lambda c: ({"stacks": [{"Name": "a", "services": [{"Desired": 1, "Running": 0}]}]}, 200))
+    app_module._cache.clear()
+    m = client.get("/api/menu", environ_base=P).json
+    assert m["app"] == "docker" and m["items"][2]["url"] == "/docker/dmz"
+    assert {"label": "Unhealthy", "value": 2, "level": "due"} in m["summary"]   # one per cluster
+    assert {"label": "Stacks", "value": 2, "level": "ok"} in m["summary"]
+    assert all(not i["active"] for i in m["items"])
+    assert [i["badge"] for i in m["items"]] == [2, 1, 1]
+
+
+def test_menu_unreachable_cluster(client, monkeypatch):
+    monkeypatch.setattr(app_module, "compute_stacks", lambda c: ({"error": "boom"}, 502))
+    app_module._cache.clear()
+    m = client.get("/api/menu").json
+    assert {"label": "internal unreachable", "value": "!", "level": "warn"} in m["summary"]
+    assert {"label": "dmz unreachable", "value": "!", "level": "warn"} in m["summary"]
+
+
+def test_no_absolute_api_paths_outside_helper():
+    src = TEMPLATE.read_text(encoding="utf-8")
+    assert "fetch('/" not in src and "fetch(`/" not in src
+    assert "ROOT + path" in src
+
+
+def test_old_palettes_gone():
+    src = TEMPLATE.read_text(encoding="utf-8")
+    assert not re.search(r"\b(slate|classic|sage|graphite)\b", src, re.I)
+    assert "data-palette" not in src and "stackctl.palette" not in src and "stackctl.view" not in src
+
+
+def test_menu_survives_exception_in_a_cluster(client, monkeypatch):
+    def boom(c):
+        raise OSError("no docker")
+    monkeypatch.setattr(app_module, "compute_stacks", boom)
+    app_module._cache.clear()
+    r = client.get("/api/menu")
+    assert r.status_code == 200
+    assert {"label": "dmz unreachable", "value": "!", "level": "warn"} in r.json["summary"]
