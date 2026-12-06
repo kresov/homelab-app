@@ -35,3 +35,9 @@ def test_unset_secret_placeholder(tmp_path, monkeypatch):
     assert _secret("X") is None
     f.write_text("real\n")
     assert _secret("X") == "real"
+
+
+def test_pool_survives_dropped_idle_connections(app):
+    # Swarm's VIP silently drops idle connections: pooled ones must be checked before use
+    opts = app.config["SQLALCHEMY_ENGINE_OPTIONS"]
+    assert opts["pool_pre_ping"] is True and opts["pool_recycle"] <= 600
