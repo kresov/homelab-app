@@ -24,3 +24,14 @@ def test_production_requires_secret_key(monkeypatch):
     monkeypatch.setenv("DATABASE_URL", "sqlite://")
     with pytest.raises(RuntimeError):
         create_app()
+
+
+def test_unset_secret_placeholder(tmp_path, monkeypatch):
+    from ipam import _secret
+
+    f = tmp_path / "s"
+    f.write_text("unset\n")
+    monkeypatch.setenv("X_FILE", str(f))
+    assert _secret("X") is None
+    f.write_text("real\n")
+    assert _secret("X") == "real"

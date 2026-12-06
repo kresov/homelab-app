@@ -9,11 +9,12 @@ from .extensions import csrf, db, migrate
 
 
 def _secret(name, default=None):
-    """Read NAME_FILE (a Swarm secret path) if set, else the NAME env var."""
+    """Read NAME_FILE (a Swarm secret path) if set, else the NAME env var.
+    The placeholder value "unset" counts as not configured, so the stack can be deployed
+    before every account exists."""
     path = os.environ.get(f"{name}_FILE")
-    if path:
-        return Path(path).read_text().strip()
-    return os.environ.get(name, default)
+    value = Path(path).read_text().strip() if path else os.environ.get(name, default)
+    return None if value in ("unset", "") else value
 
 
 def _database_uri():
@@ -105,23 +106,13 @@ def create_app(config=None):
     csrf.init_app(app)
 
     from . import models  # noqa: F401  (register tables with SQLAlchemy)
-    from .views import main
+    from . import cli
+    from .views import api, inventory, ipam, main, manage
 
-    app.register_blueprint(main.bp)
-    for name in ("ipam", "inventory", "manage", "api"):
-        try:
-            mod = __import__(f"ipam.views.{name}", fromlist=["bp"])
-        except ModuleNotFoundError:
-            continue  # built in a later task
+    for mod in (main, ipam, inventory, manage, api):
         app.register_blueprint(mod.bp)
-        if name == "api":
-            csrf.exempt(mod.bp)
-    try:
-        from . import cli
-
-        cli.register(app)
-    except ImportError:
-        pass
+    csrf.exempt(api.bp)  # token-authenticated JSON, no browser forms
+    cli.register(app)
     from flask_wtf.csrf import CSRFError
 
     app.register_error_handler(CSRFError, _csrf_failed)
