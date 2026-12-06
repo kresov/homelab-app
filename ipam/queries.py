@@ -4,11 +4,12 @@ from datetime import datetime
 from flask import has_request_context, request
 
 from . import addrstate, jobs, net
-from .models import Device, IpAddress, Observation, Prefix, VirtualMachine, Vlan, utcnow
+from .extensions import db
+from .models import Device, Interface, IpAddress, Observation, Prefix, VirtualMachine, Vlan, utcnow
 
 SOURCE_KINDS = [
     ("docs-sync", "assets.md"), ("arp", "gw-3600 ARP"), ("proxmox", "Proxmox"),
-    ("sweep-servers", "Sweep VLAN 100"), ("sweep-all", "Sweep all"), ("backup", "Backup"),
+    ("sweep-servers", "Sweep VLAN 100"), ("sweep-all", "Sweep all"), ("backup", "Backup"), ("digest", "Digest"),
 ]
 
 
@@ -78,3 +79,32 @@ def overview(now: datetime) -> dict:
         "jobs": job_strip(),
         "attention": (q["conflict"] + q["seen"])[:8],
     }
+
+
+def find_hosts(q: str, partial: bool = False) -> list[str]:
+    """Addresses matching an IP, a MAC, a device/VM name or a DNS name (exact, ignoring case).
+    `partial` also matches names and DNS names that contain `q` (the UI's quick-find)."""
+    q = (q or "").strip()
+    if not q:
+        return []
+    hosts: list[str] = []
+    try:
+        hosts = [str(net.parse_host(q.split("/")[0]))]
+    except ValueError:
+        mac = net.normalise_mac(q) if len(q) >= 12 else None
+        if mac:
+            hosts += [o.address for o in Observation.query.filter_by(mac=mac).all()]
+            hosts += [a.host for i in Interface.query.filter_by(mac=mac).all() for a in i.addresses]
+        else:
+            low = q.lower()
+            like = f"%{low.replace('%', '').replace('_', '')}%"
+            for model in (Device, VirtualMachine):
+                cond = db.func.lower(model.name).like(like) if partial else db.func.lower(model.name) == low
+                for o in model.query.filter(cond).all():
+                    hosts += [a.host for i in o.interfaces for a in i.addresses]
+            cond = db.func.lower(IpAddress.dns_name).like(like) if partial else db.func.lower(IpAddress.dns_name) == low
+            hosts += [a.host for a in IpAddress.query.filter(IpAddress.dns_name != "", cond).all()]
+            if partial:
+                hosts += [o.address for o in Observation.query.all()
+                          if low in str((o.detail or {}).get("ptr", "")).lower()]
+    return sorted(dict.fromkeys(hosts), key=net.host_int)

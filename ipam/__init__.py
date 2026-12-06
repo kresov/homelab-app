@@ -94,6 +94,11 @@ def create_app(config=None):
         SWEEP_TIMEOUT=float(env("SWEEP_TIMEOUT", "1")),
         SWEEP_PORTS=[int(p) for p in env("SWEEP_PORTS", "22,53,80,443,445,3389,8006,8080,8443").split(",") if p.strip()],
         BACKUP_DIR=env("BACKUP_DIR", "/backups"),
+        # daily digest through the homelab mail relay (empty SMTP_HOST: logged, not sent)
+        SMTP_HOST=env("SMTP_HOST", ""),
+        SMTP_PORT=int(env("SMTP_PORT", "25")),
+        MAIL_FROM=env("MAIL_FROM", "ipam <noreply@vinscak.net>"),
+        ALERT_TO=env("ALERT_TO", "kreso@vinscak.net"),
     )
     if config:
         app.config.update(config)

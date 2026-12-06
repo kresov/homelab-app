@@ -105,7 +105,10 @@ def classify(host: str, claims: list[IpAddress], obs: list[Observation], triage:
     info.verifiable = ctx.checkable(host) or any(o.source in ("arp", "proxmox") for o in obs)
 
     # --- conflicts ---------------------------------------------------------------------
-    if len(claims) >= 2 and not all(c.role == "vip" for c in claims):
+    shared = info.triage is not None and info.triage.state == "shared"
+    if len(claims) >= 2 and not all(c.role == "vip" for c in claims) and not shared:
+        # (shared: Kreso marked the double claim as deliberate, e.g. proxmox-03 / esxi-03 taking turns on .13;
+        # a MAC that matches neither claim below is still a conflict)
         owners = ", ".join(c.owner_name or f"{c.source} claim" for c in claims)
         info.reasons.append(f"claimed {len(claims)} times: {owners}")
     macs = {o.mac for o in recent if o.mac}
@@ -187,7 +190,9 @@ def all_infos(now: datetime) -> list[AddrInfo]:
 def queue(now: datetime, infos: list[AddrInfo] | None = None) -> dict[str, list[AddrInfo]]:
     out = {"conflict": [], "seen": [], "stale": [], "ignored": []}
     for i in infos if infos is not None else all_infos(now):
-        if i.state == "conflict":
+        if i.triage is not None and i.triage.state == "shared" and i.state != "conflict":
+            out["ignored"].append(i)
+        elif i.state == "conflict":
             out["conflict"].append(i)
         elif i.state == "stale":
             out["stale"].append(i)

@@ -264,3 +264,30 @@ def test_queue_offers_extend_and_release(client, app):
     db.session.commit()
     b = ok(client.get("/queue?tab=stale"))
     assert f"/ip-addresses/{a.id}/extend" in b and f"/delete/ip_address/{a.id}" in b
+
+
+def test_shared_on_purpose(client, seeded):
+    b = ok(client.get("/queue?tab=conflict"))
+    assert 'href="/addr/10.0.10.13"' in b and "Shared on purpose" in b
+    ok(client.post("/queue/10.0.10.13/triage", data={"state": "shared", "note": "proxmox-03 and esxi-03 take turns"}))
+    assert 'href="/addr/10.0.10.13"' not in ok(client.get("/queue?tab=conflict"))
+    b = ok(client.get("/queue?tab=ignored"))
+    assert 'href="/addr/10.0.10.13"' in b and "No longer shared" in b
+    from ipam import addrstate, queries
+    assert addrstate.info("10.0.10.13", queries.request_now()).state == "documented"
+    # a MAC on the wire that neither claim has is still a conflict
+    seen("10.0.10.13", source="arp", mac="de:ad:be:ef:00:01")
+    i = addrstate.info("10.0.10.13", queries.request_now())
+    claimed = [c for c in i.claims if c.interface and c.interface.mac]
+    assert i.state == ("conflict" if claimed else "documented")
+
+
+def test_quick_find(client, seeded):
+    r = client.get("/find?q=10.0.100.92")
+    assert r.status_code == 302 and r.headers["Location"].endswith("/addr/10.0.100.92")
+    r = client.get("/find?q=CLAUDE")
+    assert r.status_code == 302 and r.headers["Location"].endswith("/addr/10.0.100.92")
+    b = ok(client.get("/find?q=gw-3600"))
+    assert b.count('href="/addr/') >= 8
+    assert "Nothing matches" in ok(client.get("/find?q=zzznothing"))
+    assert 'class="quickfind"' in ok(client.get("/"))

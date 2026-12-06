@@ -69,6 +69,9 @@
     <header class="topbar">
       <button type="button" class="icon-btn menu-btn" data-nav-toggle aria-label="Menu" aria-controls="side">☰</button>
       <div class="crumbs">{% if nav_here.group %}{{ nav_here.group }} / {% endif %}<b>{{ nav_here.label or self.title() }}</b></div>
+      <form class="quickfind" action="{{ url_for('ipam.find') }}" method="get" role="search">
+        <input type="search" name="q" value="{{ request.args.get('q', '') if request.endpoint == 'ipam.find' else '' }}" placeholder="Find IP, name or MAC" aria-label="Find an IP, name or MAC" accesskey="k">
+      </form>
     </header>
     <main class="page">
       {% with messages = get_flashed_messages(with_categories=true) %}

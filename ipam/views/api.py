@@ -385,21 +385,7 @@ def lookup():
     if not q:
         return _err(400, "q is required: an IP, a name or a MAC")
     now = utcnow()
-    hosts: list[str] = []
-    try:
-        hosts = [str(net.parse_host(q.split("/")[0]))]
-    except ValueError:
-        mac = net.normalise_mac(q) if len(q) >= 12 else None
-        if mac:
-            hosts += [o.address for o in Observation.query.filter_by(mac=mac).all()]
-            hosts += [a.host for i in Interface.query.filter_by(mac=mac).all() for a in i.addresses]
-        else:
-            low = q.lower()
-            for model in (Device, VirtualMachine):
-                for o in model.query.filter(db.func.lower(model.name) == low).all():
-                    hosts += [a.host for i in o.interfaces for a in i.addresses]
-            hosts += [a.host for a in IpAddress.query.filter(db.func.lower(IpAddress.dns_name) == low).all()]
-    hosts = sorted(dict.fromkeys(hosts), key=net.host_int)
+    hosts = queries.find_hosts(q)
     return jsonify({"query": q, "matches": [S.addr_info(addrstate.info(h, now)) for h in hosts]})
 
 

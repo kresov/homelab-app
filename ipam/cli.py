@@ -68,6 +68,24 @@ def register(app) -> None:
                "sweep-all": lambda: collect_sweep.sweep("all")}[source]()
         _summary(run)
 
+    @app.cli.command("send-digest")
+    @click.option("--dry-run", is_flag=True, help="Print the mail instead of sending it.")
+    @click.option("--force", is_flag=True, help="Send even if nothing is new since the last digest.")
+    def send_digest_cmd(dry_run, force):
+        """Send (or print) the daily digest now."""
+        from . import digest
+        from .models import utcnow
+
+        run = digest.run(utcnow(), dry_run=dry_run, force=force)
+        if dry_run and run.stats and run.stats.get("text"):
+            click.echo(run.stats["subject"])
+            click.echo(run.stats["text"])
+        if run.ok:
+            brief = {k: v for k, v in (run.stats or {}).items() if k not in ("keys", "text", "subject")}
+            click.echo(f"digest: ok {brief}")
+        else:
+            _summary(run)
+
     @app.cli.command("seed")
     def seed_cmd():
         """Add what assets.md doesn't hold: the Swarm VIP on docker-01/02/03."""

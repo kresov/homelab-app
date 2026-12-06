@@ -490,3 +490,7 @@ tr.avail td { color: var(--muted); font-size: 12.5px; background: var(--surface-
 /* page-head buttons: forms inside must not add .inline-form's top margin, or the row grows and links stretch */
 .head-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .head-actions .inline-form { margin-top: 0; }
+
+/* top-bar quick-find */
+.topbar .quickfind { margin-left: auto; }
+.topbar .quickfind input { width: 240px; max-width: 46vw; padding: 6px 10px; font-size: 13px; }

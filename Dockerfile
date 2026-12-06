@@ -16,7 +16,8 @@ COPY entrypoint.sh .
 ENV FLASK_APP=wsgi.py \
     PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
-    TZ=Europe/Zagreb
+    TZ=Europe/Zagreb     HOME=/tmp
+# HOME: uid 10001 has none, and gunicorn's control socket goes in $HOME/.gunicorn
 USER 10001
 EXPOSE 8000
 CMD ["sh", "/app/entrypoint.sh"]

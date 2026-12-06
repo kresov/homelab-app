@@ -280,6 +280,17 @@ def _evidence_section(i) -> dict:
             "rows": rows, "empty": "No discovery source has seen this address."}
 
 
+@bp.get("/find")
+def find():
+    """Top-bar quick-find: an IP, a name, a DNS name or a MAC. One hit opens it; several are listed."""
+    q = (request.args.get("q") or "").strip()
+    hosts = queries.find_hosts(q, partial=True) if q else []
+    if len(hosts) == 1:
+        return redirect(url_for("ipam.addr", host=hosts[0]))
+    now = queries.request_now()
+    return render_template("find.html", q=q, infos=[addrstate.info(h, now) for h in hosts[:200]])
+
+
 @bp.get("/addr/<host>")
 def addr(host):
     try:

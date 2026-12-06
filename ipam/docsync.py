@@ -286,10 +286,11 @@ def sync(force: bool = False, text: str | None = None, allow_deletes: bool = Fal
                 imp.stats = reconcile(parsed, sha, allow_deletes=allow_deletes)
                 imp.warnings = parsed.warnings
                 imp.ok = True
-                run.stats = {"sha": sha[:12], "warnings": len(parsed.warnings), **{
+                summary = {"sha": sha[:12], "warnings": len(parsed.warnings), **{
                     k: sum(v.values()) for k, v in imp.stats.items() if k != "held"}}
                 if "held" in imp.stats:
-                    run.stats["held"] = imp.stats["held"]["count"]
+                    summary["held"] = imp.stats["held"]["count"]
+                run.stats = summary  # assigned whole: a JSON column doesn't see in-place changes
         except Exception as exc:
             db.session.rollback()
             imp = DocImport(run_at=imp.run_at, git_sha=imp.git_sha, ok=False, message=f"{type(exc).__name__}: {exc}"[:2000])

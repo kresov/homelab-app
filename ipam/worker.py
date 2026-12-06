@@ -13,7 +13,7 @@ from zoneinfo import ZoneInfo
 
 from flask import current_app
 
-from . import collect_arp, collect_proxmox, collect_sweep, docsync, jobs
+from . import collect_arp, collect_proxmox, collect_sweep, digest, docsync, jobs
 from .locks import advisory_lock
 from .extensions import db
 from .models import JobRun, utcnow
@@ -28,6 +28,7 @@ SCHEDULE = {
     "sweep-servers": "hourly",
     "sweep-all": ("daily", dtime(3, 0)),
     "backup": ("daily", dtime(3, 30)),
+    "digest": ("daily", dtime(7, 30)),
 }
 BACKUP_KEEP_DAYS = 14
 
@@ -102,6 +103,8 @@ def _run_kind(kind: str, now: datetime, args: dict | None) -> None:
         collect_sweep.sweep("all")
     elif kind == "backup":
         backup(now)
+    elif kind == "digest":
+        digest.run(now)
     else:
         raise ValueError(f"unknown job kind {kind!r}")
 

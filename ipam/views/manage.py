@@ -17,7 +17,7 @@ from .common import get_or_404, obj_url
 
 bp = Blueprint("manage", __name__)
 
-JOB_KINDS = {"docs-sync", "arp", "proxmox", "sweep-servers", "sweep-all"}
+JOB_KINDS = {"docs-sync", "arp", "proxmox", "sweep-servers", "sweep-all", "digest"}
 SOURCES = [
     ("docs-sync", "assets.md from GitHub", "ipam_github_token",
      "A fine-grained GitHub token: repository kresov/homelab-skills only, Contents read-only."),
@@ -422,7 +422,7 @@ def triage(host):
     if not _valid(host):
         abort(404)
     state = request.form.get("state")
-    if state not in ("ignored", "dhcp-expected"):
+    if state not in ("ignored", "dhcp-expected", "shared"):
         abort(400)
     until = None
     if request.form.get("until"):

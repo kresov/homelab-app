@@ -4,7 +4,7 @@
 {% block content %}
 <div class="page-head"><div><h1>Discovery queue</h1><p class="lede">What the network says that the docs don't. Discovery never changes anything: you decide here.</p></div></div>
 <div class="tabs">
-  {% for slug, name in [('conflict', 'Conflicts'), ('seen', 'Seen, unknown'), ('stale', 'Stale'), ('ignored', 'Ignored')] %}
+  {% for slug, name in [('conflict', 'Conflicts'), ('seen', 'Seen, unknown'), ('stale', 'Stale'), ('ignored', 'Ignored / shared')] %}
   <a href="?tab={{ slug }}" class="{{ 'on' if slug == tab }}">{{ name }} <small>{{ q[slug]|length }}</small></a>
   {% endfor %}
 </div>
@@ -26,7 +26,10 @@
         <form method="post" action="{{ url_for('manage.triage', host=i.host) }}" class="inline-form">{{ csrf() }}<input type="hidden" name="state" value="ignored"><input type="hidden" name="next" value="{{ request.full_path }}"><button class="btn small" type="submit">Ignore</button></form>
         <form method="post" action="{{ url_for('manage.triage', host=i.host) }}" class="inline-form">{{ csrf() }}<input type="hidden" name="state" value="dhcp-expected"><input type="hidden" name="next" value="{{ request.full_path }}"><button class="btn small" type="submit">DHCP expected</button></form>
       {% elif tab == 'ignored' %}
-        <form method="post" action="{{ url_for('manage.clear_triage', host=i.host) }}" class="inline-form">{{ csrf() }}<button class="btn small" type="submit">Stop ignoring</button></form>
+        <form method="post" action="{{ url_for('manage.clear_triage', host=i.host) }}" class="inline-form">{{ csrf() }}<button class="btn small" type="submit">{{ 'No longer shared' if i.triage and i.triage.state == 'shared' else 'Stop ignoring' }}</button></form>
+      {% elif tab == 'conflict' and i.claims|length > 1 %}
+        <a class="btn small" href="{{ url_for('ipam.addr', host=i.host) }}">Open</a>
+        <form method="post" action="{{ url_for('manage.triage', host=i.host) }}" class="inline-form" title="Both claims are deliberate, e.g. two machines that take turns on this address">{{ csrf() }}<input type="hidden" name="state" value="shared"><input type="hidden" name="next" value="{{ request.full_path }}"><input name="note" placeholder="why (optional)" class="small" style="width:140px"> <button class="btn small" type="submit">Shared on purpose</button></form>
       {% elif tab == 'stale' and i.claims|length == 1 and i.claims[0].source == 'app' and i.claims[0].hold_until %}
         {% set c = i.claims[0] %}
         <form method="post" action="{{ url_for('manage.extend', aid=c.id) }}" class="inline-form">{{ csrf() }}<input type="hidden" name="next" value="{{ request.full_path }}"><button class="btn small" type="submit">Extend 30 days</button></form>
