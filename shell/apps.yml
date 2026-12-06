@@ -1,0 +1,6 @@
+# The app registry: one entry per app, in sidebar order. shell.js gets this list as window.HOMELAB_APPS.
+# key: matches <body data-shell-app>; icon: a name from ICONS in static/shell.js;
+# prefix: the Traefik path prefix (with trailing slash); menu: the app's menu JSON (see AGENTS.md, "The menu contract").
+- {key: docker, label: Docker, icon: docker, prefix: /docker/, menu: /docker/api/menu}
+- {key: certs, label: Certs, icon: cert, prefix: /certs/, menu: /certs/api/menu}
+- {key: ipam, label: IPAM, icon: ipam, prefix: /ipam/, menu: /ipam/api/menu}
