@@ -10,7 +10,7 @@
       {% if st.health not in ('expired', 'revoked') %} · {{ st.days_left }} days left{% endif %}
       · {{ issuer }}{% if st.superseded %} · superseded by a newer certificate{% endif %}</p>
   </div>
-  <div style="display:flex;gap:8px">
+  <div class="head-actions">
     <form method="post" action="{{ url_for('inventory.toggle_watch', cid=c.id) }}" class="inline-form"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn" type="submit">{{ 'Stop watching' if st.watched else 'Watch' }}</button></form>
     <a class="btn" href="{{ url_for('inventory.download', cid=c.id, what='cert') }}">Download</a>
     {% if c.issued_by_app and not c.revoked_at %}

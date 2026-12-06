@@ -5,7 +5,7 @@
 {% set t = o.tiles %}
 <div class="page-head row">
   <div><h1>Overview</h1><p class="lede">Every certificate in the homelab, and what needs you.</p></div>
-  <div style="display:flex;gap:8px">
+  <div class="head-actions">
     <form method="post" action="{{ url_for('inventory.sync_now') }}" class="inline-form"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn" type="submit">Sync now</button></form>
     <a class="btn primary" href="{% for g_, items in nav_items %}{% for it in items %}{% if it.label == 'Issue' %}{{ it.url }}{% endif %}{% endfor %}{% endfor %}">Issue certificate</a>
   </div>
