@@ -231,3 +231,36 @@ def test_sources_shows_held_deletions(client, seeded):
     assert "held back 3 deletion" in b and "Apply the deletions" in b
     ok(client.post("/jobs/docs-sync", data={"force": "1", "allow_deletes": "1"}))
     assert JobRequest.query.one().args == {"force": True, "allow_deletes": True}
+
+
+def test_reserve_with_hold_extend_and_activate(client, app):
+    from datetime import date, timedelta
+
+    p = vlan(50, "10.0.50.0/24")
+    soon = (date.today() + timedelta(days=3)).isoformat()
+    ok(client.post("/reserve", data={"prefix": p.id, "address": "10.0.50.60", "owner_kind": "none", "hold_until": soon}))
+    a = IpAddress.query.filter_by(host="10.0.50.60").one()
+    assert a.hold_until.isoformat() == soon
+    ok(client.post(f"/ip-addresses/{a.id}/extend"))
+    assert db.session.get(IpAddress, a.id).hold_until == date.fromisoformat(soon) + timedelta(days=30)
+    seen("10.0.50.60")
+    ok(client.post(f"/ip-addresses/{a.id}/activate"))
+    a = db.session.get(IpAddress, a.id)
+    assert a.status == "active" and a.hold_until is None
+
+
+def test_reserve_rejects_past_hold(client, app):
+    p = vlan(50, "10.0.50.0/24")
+    r = client.post("/reserve", data={"prefix": p.id, "address": "10.0.50.61", "owner_kind": "none", "hold_until": "2020-01-01"})
+    assert r.status_code == 400 and "in the past" in r.get_data(as_text=True)
+
+
+def test_queue_offers_extend_and_release(client, app):
+    from datetime import date, timedelta
+
+    vlan(50, "10.0.50.0/24")
+    a = claim("10.0.50.62", "10.0.50.0/24", source="app")
+    a.hold_until = date.today() - timedelta(days=1)
+    db.session.commit()
+    b = ok(client.get("/queue?tab=stale"))
+    assert f"/ip-addresses/{a.id}/extend" in b and f"/delete/ip_address/{a.id}" in b

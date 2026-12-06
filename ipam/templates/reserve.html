@@ -19,6 +19,7 @@
     <label>Description<input name="description" value="{{ form.description or '' }}"></label>
     <label>DNS name<input name="dns_name" value="{{ form.dns_name or '' }}" placeholder="name.home.vinscak.net"></label>
     <label>MAC <span class="hint">optional; stored on the owner's interface</span><input name="mac" value="{{ form.mac or '' }}"></label>
+    <label>Hold until <span class="hint">optional; if the address still isn't in use by then, it shows up in the queue to release or extend</span><input type="date" name="hold_until" value="{{ form.get('hold_until', '') }}"></label>
   </fieldset>
   <fieldset><legend>Belongs to</legend>
     {% set ok = form.get('owner_kind', 'none') %}

@@ -27,6 +27,10 @@
         <form method="post" action="{{ url_for('manage.triage', host=i.host) }}" class="inline-form">{{ csrf() }}<input type="hidden" name="state" value="dhcp-expected"><input type="hidden" name="next" value="{{ request.full_path }}"><button class="btn small" type="submit">DHCP expected</button></form>
       {% elif tab == 'ignored' %}
         <form method="post" action="{{ url_for('manage.clear_triage', host=i.host) }}" class="inline-form">{{ csrf() }}<button class="btn small" type="submit">Stop ignoring</button></form>
+      {% elif tab == 'stale' and i.claims|length == 1 and i.claims[0].source == 'app' and i.claims[0].hold_until %}
+        {% set c = i.claims[0] %}
+        <form method="post" action="{{ url_for('manage.extend', aid=c.id) }}" class="inline-form">{{ csrf() }}<input type="hidden" name="next" value="{{ request.full_path }}"><button class="btn small" type="submit">Extend 30 days</button></form>
+        <a class="btn small danger" href="{{ url_for('manage.delete', otype='ip_address', oid=c.id) }}">Release</a>
       {% else %}
         <a class="btn small" href="{{ url_for('ipam.addr', host=i.host) }}">Open</a>
       {% endif %}

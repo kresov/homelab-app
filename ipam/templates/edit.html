@@ -13,6 +13,7 @@
       {% if f.locked %}<input value="{{ f.value }}" disabled>
       {% elif f.choices %}<select name="{{ f.name }}">{% for v, n in f.choices %}<option value="{{ v }}" {{ 'selected' if v == f.value }}>{{ n }}</option>{% endfor %}</select>
       {% elif f.kind == 'textarea' %}<textarea name="{{ f.name }}" rows="3">{{ f.value }}</textarea>
+      {% elif f.kind == 'date' %}<input type="date" name="{{ f.name }}" value="{{ f.value }}">
       {% else %}<input name="{{ f.name }}" value="{{ f.value }}"{% if f.kind in ('int',) %} inputmode="numeric"{% endif %}>{% endif %}
     </label>
   {% endfor %}

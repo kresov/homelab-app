@@ -165,6 +165,20 @@ def _text(body: dict, key: str, limit: int = 255) -> str:
 ROLES = (None, "gateway", "vip")
 
 
+def _date(body: dict, key: str):
+    from datetime import date
+
+    v = body.get(key)
+    if v in (None, ""):
+        return None
+    if not isinstance(v, str):
+        raise ReserveError(f"{key} must be a date like 2027-01-31")
+    try:
+        return date.fromisoformat(v)
+    except ValueError:
+        raise ReserveError(f"{key} must be a date like 2027-01-31")
+
+
 def _owner_from(body):
     ref = body.get("owner") or body.get("assigned_object")
     if not ref:
@@ -201,7 +215,7 @@ def reserve_available(oid):
     try:
         body = _body()
         a = reserve_next(p.prefix, description=_text(body, "description", 2000), dns_name=_text(body, "dns_name"),
-                         owner=_owner_from(body), actor="api")
+                         owner=_owner_from(body), actor="api", hold_until=_date(body, "hold_until"))
     except ReserveError as exc:
         db.session.rollback()
         return _err(400, str(exc))
@@ -260,7 +274,7 @@ def create_address():
             return _err(400, "role must be gateway, vip or empty")
         a = reserve(host, prefix=_text(body, "prefix", 18) or None, description=_text(body, "description", 2000),
                     dns_name=_text(body, "dns_name"), owner=_owner_from(body), actor="api",
-                    role=role, status=status)
+                    role=role, status=status, hold_until=_date(body, "hold_until"))
     except ReserveError as exc:
         db.session.rollback()
         return _err(400, str(exc))
@@ -268,7 +282,7 @@ def create_address():
 
 
 EDITABLE = {"status": ("active", "reserved", "deprecated", "dhcp"), "role": (None, "gateway", "vip"),
-            "dns_name": None, "description": None}
+            "dns_name": None, "description": None, "hold_until": "date"}
 
 
 @bp.patch("/ipam/ip-addresses/<int:oid>/")
@@ -288,12 +302,21 @@ def patch_address(oid):
         if k not in EDITABLE:
             return _err(400, f"{k} can't be changed here")
         allowed = EDITABLE[k]
+        if allowed == "date":
+            try:
+                v = _date(body, k)
+            except ReserveError as exc:
+                return _err(400, str(exc))
+            a.hold_until = v
+            continue
         if allowed is not None and v not in allowed:
             return _err(400, f"{k} must be one of {[x for x in allowed if x]}")
         limit = 255 if k == "dns_name" else 2000
         if allowed is None and v is not None and (not isinstance(v, str) or len(v) > limit):
             return _err(400, f"{k} must be a string of at most {limit} characters")
         setattr(a, k, v if v is not None or k == "role" else "")
+    if a.status != "reserved":
+        a.hold_until = None  # only a reservation is held
     record("api", a, "update", before, snapshot(a))
     db.session.commit()
     return jsonify(S.ip_address(a))
@@ -403,11 +426,11 @@ def schema():
         "/api/ipam/prefixes/": {"get": _op("List prefixes", L + ("vlan", "source", "contains"))},
         "/api/ipam/prefixes/{id}/available-ips/": {
             "get": _op("Next free addresses (skips claims, ranges and anything seen in 24 h)", ["limit"]),
-            "post": _op("Reserve the next free address", body=["description", "dns_name", "owner"], auth=True)},
+            "post": _op("Reserve the next free address", body=["description", "dns_name", "owner", "hold_until"], auth=True)},
         "/api/ipam/ip-ranges/": {"get": _op("List IP ranges", L)},
         "/api/ipam/ip-addresses/": {
             "get": _op("List claimed addresses", L + ("address", "prefix", "vlan", "status", "state", "source")),
-            "post": _op("Reserve a specific address", body=["address", "prefix", "status", "role", "dns_name", "description", "owner"], auth=True)},
+            "post": _op("Reserve a specific address", body=["address", "prefix", "status", "role", "dns_name", "description", "owner", "hold_until"], auth=True)},
         "/api/ipam/ip-addresses/{id}/": {
             "get": _op("One address"),
             "patch": _op("Change status, role, DNS name or description (app rows; doc rows: dns_name only)",

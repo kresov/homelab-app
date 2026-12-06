@@ -138,3 +138,16 @@ def test_owner_type_mismatch(client, seeded):
     r = client.post("/api/ipam/ip-addresses/", headers=TOKEN,
                     json={"address": "10.0.50.22", "owner": {"type": "device", "name": "CLAUDE", "create": True}})
     assert r.status_code == 400 and "is a VM" in r.get_json()["error"]
+
+
+def test_api_hold_until(client, seeded):
+    r = client.post("/api/ipam/ip-addresses/", headers=TOKEN, json={"address": "10.0.50.70", "hold_until": "2099-01-31"})
+    assert r.status_code == 201 and r.get_json()["hold_until"] == "2099-01-31"
+    aid = r.get_json()["id"]
+    assert client.patch(f"/api/ipam/ip-addresses/{aid}/", headers=TOKEN, json={"hold_until": "nope"}).status_code == 400
+    r = client.patch(f"/api/ipam/ip-addresses/{aid}/", headers=TOKEN, json={"hold_until": "2099-02-28"})
+    assert r.get_json()["hold_until"] == "2099-02-28"
+    r = client.patch(f"/api/ipam/ip-addresses/{aid}/", headers=TOKEN, json={"status": "active"})
+    assert r.get_json()["hold_until"] is None
+    assert client.post("/api/ipam/ip-addresses/", headers=TOKEN,
+                       json={"address": "10.0.50.71", "hold_until": "2001-01-01"}).status_code == 400

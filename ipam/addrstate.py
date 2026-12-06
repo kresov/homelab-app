@@ -122,6 +122,14 @@ def classify(host: str, claims: list[IpAddress], obs: list[Observation], triage:
     # --- claimed -----------------------------------------------------------------------
     if claims:
         info.state = "documented" if any(c.source == "docs" for c in claims) else "reserved"
+        if info.state == "reserved" and not recent:
+            # a hold that ran out on an address nobody uses: someone should release or extend it
+            expired = [c.hold_until for c in claims if c.hold_until is not None and c.hold_until < now.date()]
+            if expired and len(expired) == len(claims):
+                info.state = "stale"
+                info.reasons.append(f"hold expired on {max(expired).strftime('%d.%m.%Y')}"
+                                    + ("" if info.last_seen else ", never seen on the network"))
+                return info
         last = info.last_seen
         oldest_claim = min(c.created for c in claims)
         if (info.verifiable and (last is None or now - last > STALE_AFTER)

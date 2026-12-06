@@ -256,6 +256,7 @@ def address(aid):
         ("Assigned to", _owner_html(a)), ("Interface", iface.name if iface else None),
         ("VLAN", f"{iface.vlan.vid} {iface.vlan.name}" if iface and iface.vlan else None),
         ("DNS name", a.dns_name), ("Description", a.description), ("Created", a.created.strftime("%d.%m.%Y")),
+        ("Hold until", a.hold_until.strftime("%d.%m.%Y") if a.hold_until else None),
     ]
     actions = edit_actions(a)
     act = maybe_url("manage.activate", aid=a.id)

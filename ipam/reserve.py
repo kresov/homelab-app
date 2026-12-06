@@ -1,5 +1,5 @@
 """Reservations (design §6.2): next free address and creating `source="app"` claims."""
-from datetime import datetime
+from datetime import date, datetime
 
 from sqlalchemy import text
 
@@ -86,12 +86,14 @@ def _interface_for(owner, prefix: str, actor: str) -> Interface:
 
 def reserve(host: str, *, prefix: str | None = None, description: str = "", dns_name: str = "",
             owner: Device | VirtualMachine | None = None, actor: str = "ui", role: str | None = None,
-            status: str = "reserved", commit: bool = True) -> IpAddress:
+            status: str = "reserved", commit: bool = True, hold_until: date | None = None) -> IpAddress:
     _serialise()  # the claim check below and the insert must not interleave with another reservation
     try:
         h = str(net.parse_host(host))
     except ValueError as exc:
         raise ReserveError(f"{host!r} is not a valid IPv4 address") from exc
+    if hold_until is not None and hold_until < utcnow().date():
+        raise ReserveError(f"hold until {hold_until.isoformat()} is in the past")
     p = _prefix_for(h, prefix)
     n = net.network(p)
     if n.prefixlen < 31:
@@ -104,7 +106,8 @@ def reserve(host: str, *, prefix: str | None = None, description: str = "", dns_
         who = ", ".join(e.owner_name or e.description or e.source for e in existing)
         raise ReserveError(f"{h} is already claimed ({who})")
     a = IpAddress(address=net.with_length(h, p), host=h, host_int=net.host_int(h), status=status, role=role,
-                  dns_name=(dns_name or "").strip(), description=(description or "").strip(), source="app")
+                  dns_name=(dns_name or "").strip(), description=(description or "").strip(), source="app",
+                  hold_until=hold_until if status == "reserved" else None)
     if owner is not None:
         a.assigned_interface_id = _interface_for(owner, p, actor).id
     db.session.add(a)

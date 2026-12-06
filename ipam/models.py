@@ -142,6 +142,8 @@ class IpAddress(db.Model):
     description: Mapped[str] = mapped_column(db.Text, default="")
     source: Mapped[str] = mapped_column(db.String(8), default=APP)
     created: Mapped[datetime] = mapped_column(default=utcnow)
+    # app reservations only: after this day, if the address still isn't in use, it goes to the queue
+    hold_until: Mapped[date | None] = mapped_column(db.Date)
 
     interface: Mapped[Interface | None] = relationship(back_populates="addresses")
 

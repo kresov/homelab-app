@@ -1,5 +1,5 @@
 """Pages that change things: reserve, triage, edit app objects, plus queue, sources, imports, activity."""
-from datetime import date
+from datetime import date, timedelta
 
 from flask import Blueprint, abort, flash, redirect, render_template, request, url_for
 from urllib.parse import urlsplit
@@ -40,6 +40,7 @@ FIELDS = {
                  ("description", "Description", "textarea", False)],
     "ip_address": [("status", "Status", ("active", "reserved", "deprecated", "dhcp"), False),
                    ("role", "Role", ("", "gateway", "vip"), False), ("dns_name", "DNS name", "text", True),
+                   ("hold_until", "Hold until", "date", False),
                    ("description", "Description", "textarea", False)],
     "device": [("name", "Name", "text", False), ("role", "Role", "text", True), ("device_type", "Type", "text", True),
                ("serial", "Serial", "text", True), ("description", "Description", "textarea", False),
@@ -104,6 +105,13 @@ def _parse(kind, raw: str, label: str):
         return m
     if kind in ("vlan", "cluster"):
         return int(raw) if raw.isdigit() else None
+    if kind == "date":
+        if not raw:
+            return None
+        try:
+            return date.fromisoformat(raw)
+        except ValueError:
+            raise FormError(f"{label}: {raw!r} is not a date (YYYY-MM-DD)")
     if isinstance(kind, tuple):
         if raw not in kind:
             raise FormError(f"{label}: pick one of the options")
@@ -140,6 +148,8 @@ def _apply_form(obj, otype: str, form, creating: bool) -> None:
             continue
         setattr(obj, field, _parse(kind, form.get(field), label))
     # cross-field checks and derived columns
+    if otype == "ip_address" and obj.status != "reserved":
+        obj.hold_until = None  # only a reservation is held
     if otype == "ip_range":
         if net.host_int(obj.start) > net.host_int(obj.end):
             raise FormError("Start must not be after End")
@@ -311,8 +321,14 @@ def reserve():
                 db.session.add(owner)
                 db.session.flush()
                 record("ui", owner, "create", None, snapshot(owner))
+            hold = None
+            if f.get("hold_until"):
+                try:
+                    hold = date.fromisoformat(f["hold_until"])
+                except ValueError:
+                    raise ReserveError(f"hold until {f['hold_until']!r} is not a date")
             a = do_reserve(f.get("address", ""), prefix=p.prefix if p else None, description=f.get("description", ""),
-                           dns_name=f.get("dns_name", ""), owner=owner, actor="ui", commit=False)
+                           dns_name=f.get("dns_name", ""), owner=owner, actor="ui", commit=False, hold_until=hold)
             mac = net.normalise_mac(f.get("mac"))
             if mac and a.interface is not None and not a.interface.mac:
                 a.interface.mac = mac
@@ -371,11 +387,25 @@ def activate(aid):
         flash(f"{a.host} hasn't been seen on the network in the last 24 hours.", "error")
     elif a.source == "app" and a.status == "reserved":
         before = snapshot(a)
-        a.status = "active"
+        a.status, a.hold_until = "active", None
         record("ui", a, "update", before, snapshot(a))
         db.session.commit()
         flash(f"{a.host} is active.", "ok")
     return redirect(url_for("ipam.address", aid=a.id))
+
+
+@bp.post("/ip-addresses/<int:aid>/extend")
+def extend(aid):
+    """Push an app reservation's hold out by 30 days (from today if it already ran out)."""
+    a = get_or_404(IpAddress, aid)
+    if a.source == "app" and a.status == "reserved":
+        before = snapshot(a)
+        today = queries.request_now().date()
+        a.hold_until = max(today, a.hold_until or today) + timedelta(days=30)
+        record("ui", a, "update", before, snapshot(a))
+        db.session.commit()
+        flash(f"{a.host} is held until {a.hold_until.strftime('%d.%m.%Y')}.", "ok")
+    return redirect(_next(url_for("ipam.address", aid=a.id)))
 
 
 # ------------------------------------------------------------------ queue and triage

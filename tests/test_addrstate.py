@@ -128,3 +128,16 @@ def test_ignored_triage_moves_to_ignored(app):
     q = addrstate.queue(_now())
     assert [i.host for i in q["ignored"]] == ["10.0.20.99"]
     assert [i.host for i in q["seen"]] == ["10.0.20.97"]
+
+
+def test_expired_hold_goes_stale_unless_in_use(app):
+    from datetime import date
+
+    vlan(50, "10.0.50.0/24")
+    a = claim("10.0.50.40", "10.0.50.0/24", source="app", age=timedelta(days=1))
+    a.hold_until = date(2026, 1, 1)
+    db.session.commit()
+    i = addrstate.info("10.0.50.40", _now())
+    assert i.state == "stale" and "hold expired on 01.01.2026" in i.reasons[0]  # even where nothing watches
+    seen("10.0.50.40")
+    assert addrstate.info("10.0.50.40", _now()).state == "reserved"

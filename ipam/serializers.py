@@ -47,7 +47,8 @@ def ip_address(a: IpAddress, state: str | None = None) -> dict:
     out = {"id": a.id, "address": a.address, "host": a.host, "status": a.status, "role": a.role,
            "dns_name": a.dns_name, "description": a.description, "source": a.source,
            "assigned_object": owner_ref(a.owner), "interface": i.name if i else None,
-           "vlan": _brief_vlan(i.vlan) if i else None, "created": _t(a.created), "tags": _tags("ip_address", a.id)}
+           "vlan": _brief_vlan(i.vlan) if i else None, "created": _t(a.created), "tags": _tags("ip_address", a.id),
+           "hold_until": a.hold_until.isoformat() if a.hold_until else None}
     if state is not None:
         out["state"] = state
     return out

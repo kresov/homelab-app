@@ -205,6 +205,7 @@ def reconcile(parsed: ParsedDoc, sha: str | None = None, allow_deletes: bool = F
         ip_desired[(a.host, okey)] = {
             "address": net.with_length(a.host, a.prefix), "host_int": net.host_int(a.host), "status": a.status,
             "role": a.role, "description": a.description, "assigned_interface_id": iface.id,
+            "hold_until": None,  # adopted app reservations stop expiring: the doc owns them now
         }
     ips, gone_ips = _sync_set(
         IpAddress, "ip_address", ip_desired, lambda o: (o.host, o.owner_name.lower()), stats,
