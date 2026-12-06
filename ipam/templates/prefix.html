@@ -8,7 +8,7 @@
     <p class="lede">{{ p.prefix }}{% if gateway %} · gateway {{ gateway }}{% endif %} · {{ usage.used }} of {{ usage.total }} in use ({{ usage.pct }}%){% if vlan and vlan.description %}<br><span class="small">{{ vlan.description }}</span>{% endif %}</p>
     {% if parents or (vlan and vlan.prefixes|length > 1) %}<p class="small muted">{% for x in parents %}inside <a href="{{ url_for('ipam.prefix', pid=x.id) }}">{{ x.prefix }}</a> {% endfor %}{% if vlan %}{% for x in vlan.prefixes if x.id != p.id and x not in children %}also <a href="{{ url_for('ipam.prefix', pid=x.id) }}">{{ x.prefix }}</a> {% endfor %}{% endif %}</p>{% endif %}
   </div>
-  <div style="display:flex;gap:8px">
+  <div class="head-actions">
     {% for label, url, cls in actions %}<a class="btn {{ cls }}" href="{{ url }}">{{ label }}</a>{% endfor %}
     {% if reserve_url %}<a class="btn primary" href="{{ reserve_url }}">Reserve next free</a>{% endif %}
   </div>

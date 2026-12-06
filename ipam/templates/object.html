@@ -7,7 +7,7 @@
     <h1>{{ title }} {% if obj.source is defined %}{{ source_chip(obj.source) }}{% endif %}{% for c in chips %} <span class="chip {{ c[1] }}">{{ c[0] }}</span>{% endfor %}</h1>
     {% if lede %}<p class="lede">{{ lede }}</p>{% endif %}
   </div>
-  <div style="display:flex;gap:8px">
+  <div class="head-actions">
     {% if activate_url %}<form method="post" action="{{ activate_url }}" class="inline-form"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn primary" type="submit" title="Something answers at this address: mark the reservation active">Mark active</button></form>{% endif %}
     {% for label, url, cls in actions %}<a class="btn {{ cls }}" href="{{ url }}">{{ label }}</a>{% endfor %}</div>
 </div>

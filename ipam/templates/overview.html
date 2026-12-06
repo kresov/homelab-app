@@ -4,7 +4,7 @@
 {% block content %}
 <div class="page-head row">
   <div><h1>Overview</h1><p class="lede">Every IP address in the homelab, and what needs you.</p></div>
-  <div style="display:flex;gap:8px">
+  <div class="head-actions">
     {% if 'manage.run_job' in view_functions %}<form method="post" action="{{ url_for('manage.run_job', kind='docs-sync') }}" class="inline-form"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="force" value="1"><button class="btn" type="submit">Sync docs now</button></form>{% endif %}
     {% if 'manage.reserve' in view_functions %}<a class="btn primary" href="{{ url_for('manage.reserve') }}">Reserve IP</a>{% endif %}
   </div>

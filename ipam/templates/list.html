@@ -3,7 +3,7 @@
 {% block content %}
 <div class="page-head row">
   <div><h1>{{ spec.title }}</h1>{% if spec.lede %}<p class="lede">{{ spec.lede }}</p>{% endif %}</div>
-  <div style="display:flex;gap:8px">
+  <div class="head-actions">
     {% for label, url in spec.actions %}<a class="btn{{ ' primary' if loop.last }}" href="{{ url }}">{{ label }}</a>{% endfor %}
     <a class="btn" href="{{ csv_url }}">Export CSV</a>
   </div>

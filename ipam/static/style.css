@@ -486,3 +486,7 @@ a.link-row { color: inherit; }
 a.link-row:hover span:first-child { color: var(--accent); }
 tr.avail td { color: var(--muted); font-size: 12.5px; background: var(--surface-2); }
 @media (max-width: 900px) { .map-wrap { grid-template-columns: 1fr; } .addr-card { position: static; } .map { grid-template-columns: repeat(8, minmax(0, 1fr)); } }
+
+/* page-head buttons: forms inside must not add .inline-form's top margin, or the row grows and links stretch */
+.head-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.head-actions .inline-form { margin-top: 0; }
