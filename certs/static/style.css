@@ -427,18 +427,6 @@ details > summary.muted { cursor: pointer; margin: 8px 0; font-size: 13px; }
 
 table.list.compact th, table.list.compact td { padding: 4px 6px; font-size: 12.5px; white-space: nowrap; }
 
-/* ---------- certs: blue accent instead of the RSS red ---------- */
-:root, [data-mode="dark"] {
-  --c1: #3d8bd4; --c1-soft: #12263a;
-  --side-on-bg: #12263a; --side-on-ink: #6fb0ee;
-  --glow: rgba(61, 139, 212, .35);
-}
-[data-mode="light"] {
-  --c1: #2a6fb0; --c1-soft: #e1edf8;
-  --side-on-ink: #2a6fb0;
-  --glow: rgba(42, 111, 176, .18);
-}
-
 /* ---------- certs additions (from the mockup) ---------- */
 .src { display: inline-grid; place-items: center; min-width: 18px; height: 18px; padding: 0 4px; border-radius: 5px;
   background: var(--surface-2); color: var(--muted); font-size: 10.5px; font-weight: 700; margin-left: 3px; }
