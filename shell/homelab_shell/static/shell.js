@@ -172,7 +172,7 @@
     var overview = document.getElementById("shell-overview");
     if (overview && root.Promise && root.fetch) {
       Promise.allSettled(apps.map(function (a) {
-        return fetch(a.menu, { headers: { Accept: "application/json" } })
+        return fetch(a.menu, { headers: { Accept: "application/json" }, signal: (AbortSignal.timeout ? AbortSignal.timeout(8000) : undefined) })
           .then(function (r) { return r.ok ? r.json() : Promise.reject(new Error(String(r.status))); });
       })).then(function (results) { overview.innerHTML = summaryCards(apps, results); });
     }

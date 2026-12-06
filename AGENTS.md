@@ -17,7 +17,7 @@ The shell owns `/` and `/shell/...`. Prefixes are exactly `/docker`, `/certs`, `
 
 ## The menu contract
 
-Each app builds one dict with `menu_payload() -> dict`. It embeds the dict in every page as `<script type="application/json" id="shell-menu">...</script>` and serves it at `GET <prefix>/api/menu` (no auth, never 500: if the DB fails, drop the badges and summary values).
+Each app builds one dict with `menu_payload() -> dict`. It embeds the dict in every page as `<script type="application/json" id="shell-menu">...</script>` and serves it at `GET <prefix>/api/menu` (no auth, never 500: if the DB fails, drop the badges and summary values). Pages embed the menu with `"summary": []` (stackctl also without badges); only `GET <prefix>/api/menu` fills the summary, so pages don't pay for the overview queries.
 
 ```json
 {"app": "certs",

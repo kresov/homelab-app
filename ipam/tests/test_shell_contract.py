@@ -24,7 +24,10 @@ def test_menu_survives_db_error(client, monkeypatch):
     boom = lambda *a, **k: (_ for _ in ()).throw(OperationalError("x", {}, None))  # noqa: E731
     monkeypatch.setattr(main, "badge_counts", boom)
     monkeypatch.setattr(queries, "overview", boom)
-    assert client.get("/api/menu").status_code == 200
+    r = client.get("/api/menu")
+    assert r.status_code == 200
+    assert [s["value"] for s in r.json["summary"]] == [None, None, None]
+    assert all(i["badge"] is None for i in r.json["items"])
 
 
 def test_page_uses_shell_and_prefix(client):

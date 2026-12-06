@@ -34,12 +34,14 @@ def _item(label, endpoint, icon, badges, group=None, active_endpoint=None):
     }
 
 
-def menu_payload(active_endpoint="__request__") -> dict:
+def menu_payload(active_endpoint="__request__", with_summary=False) -> dict:
     """The shell menu (see AGENTS.md, "The menu contract"). Never raises: if the database fails the badges and the
-    summary values are dropped. `active_endpoint` defaults to the current request's; /api/menu passes None."""
+    summary values are dropped. `active_endpoint` defaults to the current request's; /api/menu passes None. Only
+    /api/menu asks for the summary: pages embed the menu with an empty one and don't pay for the overview query."""
     if active_endpoint == "__request__":
         active_endpoint = request.endpoint
-    badges, summary = {}, [("Expiring", None, "muted"), ("Expired", None, "muted"), ("Untrusted", None, "muted")]
+    none_summary = [("Expiring", None, "muted"), ("Expired", None, "muted"), ("Untrusted", None, "muted")]
+    badges, summary = {}, none_summary if with_summary else []
     try:
         now = queries.request_now()
         n = queries.badge_counts(now)
@@ -49,9 +51,10 @@ def menu_payload(active_endpoint="__request__") -> dict:
             badges["Certificates"] = (n["watched"], "muted")
         if n["untrusted"]:
             badges["Installations"] = (n["untrusted"], "warn")
-        t = queries.overview(now)["tiles"]
-        summary = [("Expiring", t["expiring"], "warn"), ("Expired", t["expired"], "due"),
-                   ("Untrusted", t["untrusted"], "warn")]
+        if with_summary:
+            t = queries.overview(now)["tiles"]
+            summary = [("Expiring", t["expiring"], "warn"), ("Expired", t["expired"], "due"),
+                       ("Untrusted", t["untrusted"], "warn")]
     except SQLAlchemyError:
         db.session.rollback()  # a page must still render when the database is unhappy
     items = [_item(label, endpoint, icon, badges, group, active_endpoint)
@@ -72,7 +75,7 @@ def shell_context():
 @csrf.exempt
 @bp.get("/api/menu")
 def api_menu():
-    return jsonify(menu_payload(None))
+    return jsonify(menu_payload(None, with_summary=True))
 
 
 @bp.get("/")

@@ -16,7 +16,10 @@ def test_menu_survives_db_error(client, monkeypatch):
 
     monkeypatch.setattr(queries, "badge_counts", lambda now: (_ for _ in ()).throw(OperationalError("x", {}, None)))
     monkeypatch.setattr(queries, "overview", lambda now: (_ for _ in ()).throw(OperationalError("x", {}, None)))
-    assert client.get("/api/menu").status_code == 200
+    r = client.get("/api/menu")
+    assert r.status_code == 200
+    assert [s["value"] for s in r.json["summary"]] == [None, None, None]
+    assert all(i["badge"] is None for i in r.json["items"])
 
 
 def test_page_uses_shell_and_prefix(client):
@@ -46,3 +49,10 @@ def test_session_cookie_name_and_path(app):
 
 def test_form_action_carries_prefix(client):
     assert 'action="/certs/' in client.get("/issue", environ_base=P).get_data(as_text=True)
+
+
+def test_embedded_menu_has_no_summary_but_api_menu_has(client):
+    html = client.get("/certificates", environ_base=P).get_data(as_text=True)
+    menu = json.loads(re.search(r'id="shell-menu">(.*?)</script>', html, re.S).group(1))
+    assert menu["summary"] == []
+    assert len(client.get("/api/menu").json["summary"]) == 3
