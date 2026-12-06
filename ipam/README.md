@@ -39,27 +39,27 @@ On proxmox-01, as root:
 
 ```
 pveum user add ipam@pve --comment "ipam app, read-only"
-pveum role add IPAMAudit --privs "VM.Audit,Sys.Audit,VM.GuestAgent.Audit"   # PVE 8: VM.Monitor instead of VM.GuestAgent.Audit
+pveum role add IPAMAudit --privs VM.Audit,Sys.Audit,VM.GuestAgent.Audit     # PVE 8: VM.Monitor instead of VM.GuestAgent.Audit
 pveum acl modify / --users ipam@pve --roles IPAMAudit
 pveum user token add ipam@pve ipam --privsep 0      # prints the secret once: that's ipam_proxmox_token
 ```
 
-The token ID is `ipam@pve!ipam` (set in `ipam.yml`). Guest IPs come from the QEMU guest agent and the LXC interfaces. A VM without the agent shows its MAC and VLAN only.
+Done 2026-12-06 on the PVE 9.1 cluster (users are cluster-wide); the secret is in Infisical as `Proxmox_IPAM_token`. The token ID is `ipam@pve!ipam` (set in `ipam.yml`). Guest IPs come from the QEMU guest agent and the LXC interfaces. A VM without the agent shows its MAC and VLAN only.
 
 ### 4. gw-3600 ARP user (read-only)
 
-In clish on gw-3600. The role gets read-only access to the ARP feature (`arp`, shown as "ARP" in the Gaia portal). Check the feature name with `show rba features` if it's refused:
+In clish on gw-3600, as admin. The role needs `expert_api_arp`, which is what the Gaia REST API checks for `show-arp`; plain `arp` covers only clish and the portal. To list feature names, press TAB after `readonly-features`. Done 2026-12-06; the password is in Infisical as `Gaia_IPAM_password`:
 
 ```
-add rba role ipamRO domain-type System readonly-features arp
+add rba role ipamRO domain-type System readonly-features arp,expert_api_arp
 add user ipam uid 2100 homedir /home/ipam  # any free UID; never 0 (that is superuser)
 set user ipam password                      # this is ipam_gaia_password
 add rba user ipam roles ipamRO
-add rba user ipam access-mechanisms Web-UI  # the Gaia REST API rides on the web portal
+add rba user ipam access-mechanisms Gaia-API  # the REST API is its own mechanism; without it login returns 401
 save config
 ```
 
-On the first run, check *Sources → gw-3600 ARP*. If the API call isn't `show-arp` on this version, set `GAIA_ARP_COMMAND` in `ipam.yml`.
+The user needs no CLI or Web-UI access. Without `expert_api_arp` the login works but `show-arp` returns `generic_err_no_permissions`. `show-arp` is the right command on R81.20 (first run: 82 entries).
 
 ### 5. Firewall rules on gw-3600
 
