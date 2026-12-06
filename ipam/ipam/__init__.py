@@ -74,7 +74,7 @@ def create_app(config=None):
         PREFERRED_URL_SCHEME="https" if production else "http",
         MAX_CONTENT_LENGTH=1_048_576,
         WTF_CSRF_TIME_LIMIT=None,
-        SITE_URL=env("SITE_URL", "https://ipam.home.vinscak.net"),
+        SITE_URL=env("SITE_URL", "https://homelab.home.vinscak.net/ipam"),
         API_TOKEN=_secret("API_TOKEN"),
         # assets.md, read through the GitHub contents API (read-only fine-grained token)
         GITHUB_REPO=env("GITHUB_REPO", "kresov/homelab-skills"),

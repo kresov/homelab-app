@@ -90,7 +90,7 @@ def create_app(config=None):
         PREFERRED_URL_SCHEME="https" if production else "http",
         MAX_CONTENT_LENGTH=1_048_576,
         WTF_CSRF_TIME_LIMIT=None,  # the token lasts as long as the session, so a long-open Issue form still posts
-        SITE_URL=env("SITE_URL", "https://certs.home.vinscak.net"),
+        SITE_URL=env("SITE_URL", "https://homelab.home.vinscak.net/certs"),
         # step-ca: API verified against the bundled root, read-only DB role, provisioner for issuing
         STEPCA_URL=env("STEPCA_URL", "https://ca.home.vinscak.net:9000"),
         STEPCA_ROOT=env("STEPCA_ROOT", str(BUNDLED_ROOT)),

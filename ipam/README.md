@@ -1,6 +1,6 @@
 # IPAM
 
-IP address management for the homelab, built to fit it rather than to be NetBox: aggregates, VLANs, prefixes, IP ranges, addresses, devices, VMs and interfaces. Data comes from `Homelab/Infrastructure/assets.md`, which stays the source of truth. The app adds reservations on top of it, and discovery (sweep, Proxmox API, gw-3600 ARP) says what's actually live. Flask + Postgres, `https://ipam.home.vinscak.net` (the Swarm VIP 10.0.100.40). Design and plan are in homelab-skills: `Documentation/Development/IPAM/`.
+IP address management for the homelab, built to fit it rather than to be NetBox: aggregates, VLANs, prefixes, IP ranges, addresses, devices, VMs and interfaces. Data comes from `Homelab/Infrastructure/assets.md`, which stays the source of truth. The app adds reservations on top of it, and discovery (sweep, Proxmox API, gw-3600 ARP) says what's actually live. Flask + Postgres, `https://homelab.home.vinscak.net/ipam/` (the Swarm VIP 10.0.100.40). Design and plan are in homelab-skills: `Documentation/Development/IPAM/`.
 
 - **Docs objects are read-only here.** Change them in assets.md and the hourly sync (or "Sync docs now") picks it up. App reservations show under *Not in docs yet*, each with a paste-ready table row. Once the row is in assets.md, the next sync merges the reservation into it.
 - **Big or suspicious deletions are held.** If the parser skipped part of the file (a broken VLAN heading, an unreadable row) or more than 10 doc objects would disappear, the import updates everything else but deletes nothing. *Sources* shows what was held, with a button to apply it once you've checked the file.
@@ -86,7 +86,7 @@ docker exec -it $(docker ps -q -f name=ipam_web) flask sync-docs     # first imp
 docker exec -it $(docker ps -q -f name=ipam_web) flask seed          # the Swarm VIP on docker-01/02/03
 ```
 
-Traefik (`proxy-int`) picks up homelab-docker `proxy-int/dynamic/ipam.yml` by itself. The `ipam.home.vinscak.net` name already resolves to the VIP. Later updates: `docker service update --image 127.0.0.1:5000/ipam:latest ipam_web ipam_worker`.
+Traefik (`proxy-int`) routes `/ipam` through homelab-docker `proxy-int/dynamic/homelab.yml`; after a pull that changes `proxy-int/dynamic/`, touch a file there on the node running `proxy_traefik` (NFS gives no change events). The `homelab.home.vinscak.net` name already resolves to the VIP. Later updates: `docker service update --image 127.0.0.1:5000/ipam:latest ipam_web ipam_worker`.
 
 ## CLI
 

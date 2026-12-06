@@ -1,6 +1,6 @@
 # Certs
 
-Certificate inventory for the homelab: reads step-ca's database, scans VLAN 100 for TLS endpoints, lets you import certificates, issues certificates from step-ca, and sends a daily expiry digest. Flask + Postgres, `https://certs.home.vinscak.net`. Design: `Documentation/Development/Certs/2026-12-05-certs-app-design.md` (homelab-skills repo).
+Certificate inventory for the homelab: reads step-ca's database, scans VLAN 100 for TLS endpoints, lets you import certificates, issues certificates from step-ca, and sends a daily expiry digest. Flask + Postgres, `https://homelab.home.vinscak.net/certs/`. Design: `Documentation/Development/Certs/2026-12-05-certs-app-design.md` (homelab-skills repo).
 
 ## Build and deploy
 
