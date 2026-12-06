@@ -1,5 +1,7 @@
 import pytest
 
+from helpers import vlan
+
 from ipam import collect_arp
 from ipam.models import Observation
 
@@ -50,6 +52,7 @@ class FakeSession:
 @pytest.fixture
 def gaia(app, monkeypatch):
     app.config["GAIA_PASSWORD"] = "pw"
+    vlan(20, "10.0.20.0/24")
     FakeSession.calls = []
     return monkeypatch
 

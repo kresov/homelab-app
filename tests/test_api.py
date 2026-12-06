@@ -114,3 +114,27 @@ def test_schema_lists_paths(client, app):
     s = client.get("/api/schema").get_json()
     assert s["openapi"].startswith("3.")
     assert "/api/lookup" in s["paths"] and "post" in s["paths"]["/api/ipam/prefixes/{id}/available-ips/"]
+
+
+# ---------------------------------------------------------------- review fixes (2026-12-06)
+@pytest.mark.parametrize("body", [
+    ["not", "an", "object"], {"address": 5}, {"address": "10.0.50.30", "role": "x" * 20},
+    {"address": "10.0.50.30", "description": {"x": 1}},
+    {"address": "10.0.50.30", "owner": {"type": "vm", "name": 7}},
+    {"address": "10.0.50.30", "owner": {"type": "vm", "name": "n", "create": True, "vmid": "abc"}},
+])
+def test_bad_bodies_are_400_not_500(client, seeded, body):
+    assert client.post("/api/ipam/ip-addresses/", headers=TOKEN, json=body).status_code == 400
+
+
+def test_patch_validation(client, seeded):
+    r = client.post("/api/ipam/ip-addresses/", headers=TOKEN, json={"address": "10.0.50.21"})
+    aid = r.get_json()["id"]
+    assert client.patch(f"/api/ipam/ip-addresses/{aid}/", headers=TOKEN, json=[1]).status_code == 400
+    assert client.patch(f"/api/ipam/ip-addresses/{aid}/", headers=TOKEN, json={"dns_name": 5}).status_code == 400
+
+
+def test_owner_type_mismatch(client, seeded):
+    r = client.post("/api/ipam/ip-addresses/", headers=TOKEN,
+                    json={"address": "10.0.50.22", "owner": {"type": "device", "name": "CLAUDE", "create": True}})
+    assert r.status_code == 400 and "is a VM" in r.get_json()["error"]

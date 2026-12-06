@@ -54,6 +54,11 @@ def badge_counts() -> dict:
     n_app = queries.not_in_docs_count()
     if n_app:
         badges["Not in docs yet"] = (n_app, "muted")
+    from ..models import DocImport
+
+    imp = DocImport.query.order_by(DocImport.id.desc()).first()
+    if imp is not None and imp.ok and imp.stats and imp.stats.get("held"):
+        badges["Sources"] = ("!", "warn")
     return badges
 
 

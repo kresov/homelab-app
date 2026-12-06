@@ -47,6 +47,25 @@ def test_mac_mismatch_conflict(app):
     assert "aa:bb:cc:dd:ee:02" in i.reasons[0]
 
 
+def test_not_stale_where_nothing_watches(app):
+    # VLAN 90: gw-3600 blocks the sweep and ARP isn't set up, so silence proves nothing
+    vlan(90, "10.0.90.0/24")
+    claim("10.0.90.10", "10.0.90.0/24", owner="sandbox")
+    i = addrstate.info("10.0.90.10", _now())
+    assert i.state == "documented" and i.verifiable is False
+    seen("10.0.90.1", source="arp", ago=timedelta(hours=1))  # now ARP covers the VLAN
+    assert addrstate.info("10.0.90.10", _now()).state == "stale"
+
+
+def test_old_observations_outside_prefixes_ignored(app):
+    from ipam.models import Observation
+
+    vlan(100, "10.0.100.0/23")
+    db.session.add(Observation(address="172.17.0.1", source="proxmox", first_seen=_now(), last_seen=_now()))
+    db.session.commit()
+    assert [i.host for i in addrstate.all_infos(_now())] == []
+
+
 def test_two_macs_conflict(app):
     vlan(20, "10.0.20.0/24")
     seen("10.0.20.77", source="arp", mac="aa:bb:cc:dd:ee:01")
@@ -57,6 +76,7 @@ def test_two_macs_conflict(app):
 def test_stale_after_7_days(app):
     vlan(100, "10.0.100.0/23")
     claim("10.0.100.81", "10.0.100.0/23", owner="winsrv-01")
+    seen("10.0.100.1", ago=timedelta(hours=2))  # the sweep reaches this prefix
     assert addrstate.info("10.0.100.81", _now()).state == "stale"
     seen("10.0.100.81", ago=timedelta(days=6))
     assert addrstate.info("10.0.100.81", _now()).state == "documented"

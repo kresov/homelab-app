@@ -41,6 +41,9 @@ class AddrInfo:
                 return c.interface.mac
         return None
 
+    def seen_since(self, since: datetime) -> bool:
+        return any(o.last_seen >= since for o in self.observations)
+
     @property
     def last_seen(self) -> datetime | None:
         return max((o.last_seen for o in self.observations), default=None)
@@ -61,14 +64,29 @@ class AddrInfo:
 
 
 class _Context:
-    """Prefixes the sweep can't check, loaded once per call."""
+    """What discovery can actually see, loaded once per call.
 
-    def __init__(self):
+    A prefix is *watched* when the sweep or ARP has reported anything inside it during the last 7 days. Only then
+    can a claimed address there be called stale: a VLAN gw-3600 blocks the sweep from, with ARP not set up yet,
+    would otherwise turn every documented address stale after a week."""
+
+    def __init__(self, now: datetime):
         rows = Prefix.query.outerjoin(Vlan).all()
-        self.blind = [p.prefix for p in rows if not p.sweep_enabled or (p.vlan and p.vlan.vid in UNROUTED_VIDS)]
+        self.prefixes = [p.prefix for p in rows]
+        blind = [p.prefix for p in rows if not p.sweep_enabled or (p.vlan and p.vlan.vid in UNROUTED_VIDS)]
+        recent = Observation.query.filter(Observation.source.in_(("sweep", "arp")),
+                                          Observation.last_seen >= now - STALE_AFTER).all()
+        self.watched = set()
+        for o in recent:
+            for p in self.prefixes:
+                if net.contains(p, o.address) and not (o.source == "sweep" and p in blind):
+                    self.watched.add(p)
 
-    def sweepable(self, host: str) -> bool:
-        return not any(net.contains(p, host) for p in self.blind)
+    def checkable(self, host: str) -> bool:
+        return any(net.contains(p, host) for p in self.watched)
+
+    def known(self, host: str) -> bool:
+        return any(net.contains(p, host) for p in self.prefixes)
 
 
 def _active_triage(t: Triage | None, now: datetime) -> Triage | None:
@@ -83,8 +101,8 @@ def classify(host: str, claims: list[IpAddress], obs: list[Observation], triage:
              now: datetime, ctx: _Context) -> AddrInfo:
     info = AddrInfo(host=host, claims=claims, observations=obs, triage=_active_triage(triage, now))
     recent = [o for o in obs if now - o.last_seen <= RECENT]
-    # the sweep can't see this address, but ARP or Proxmox might still have seen it
-    info.verifiable = ctx.sweepable(host) or any(o.source in ("arp", "proxmox") for o in obs)
+    # discovery watches this prefix, or ARP / Proxmox have seen this very address
+    info.verifiable = ctx.checkable(host) or any(o.source in ("arp", "proxmox") for o in obs)
 
     # --- conflicts ---------------------------------------------------------------------
     if len(claims) >= 2 and not all(c.role == "vip" for c in claims):
@@ -137,7 +155,7 @@ def prefix_map(prefix: str, now: datetime) -> dict[str, AddrInfo]:
     """Claimed or observed hosts inside `prefix` (free hosts aren't listed)."""
     n = net.network(prefix)
     claims, obs, triage = _load((int(n.network_address), int(n.broadcast_address)))
-    ctx = _Context()
+    ctx = _Context(now)
     return {h: classify(h, claims.get(h, []), obs.get(h, []), triage.get(h), now, ctx)
             for h in sorted(set(claims) | set(obs), key=net.host_int)}
 
@@ -146,14 +164,16 @@ def info(host: str, now: datetime) -> AddrInfo:
     h = str(net.parse_host(host))
     i = net.host_int(h)
     claims, obs, triage = _load((i, i))
-    return classify(h, claims.get(h, []), obs.get(h, []), triage.get(h), now, _Context())
+    return classify(h, claims.get(h, []), obs.get(h, []), triage.get(h), now, _Context(now))
 
 
 def all_infos(now: datetime) -> list[AddrInfo]:
     claims, obs, triage = _load()
-    ctx = _Context()
+    ctx = _Context(now)
+    # observed-only addresses outside every prefix (older rows from before observe.known) aren't tracked
+    hosts = set(claims) | {h for h in obs if ctx.known(h)}
     return [classify(h, claims.get(h, []), obs.get(h, []), triage.get(h), now, ctx)
-            for h in sorted(set(claims) | set(obs), key=net.host_int)]
+            for h in sorted(hosts, key=net.host_int)]
 
 
 def queue(now: datetime, infos: list[AddrInfo] | None = None) -> dict[str, list[AddrInfo]]:

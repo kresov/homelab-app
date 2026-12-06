@@ -59,7 +59,21 @@ def test_sweep_servers_scope_and_child_prefix(app, monkeypatch):
     assert len(hosts) == 510
 
 
+def test_upsert_skips_hosts_outside_prefixes(app):
+    vlan(50, "10.0.50.0/24")
+    assert observe.upsert("172.17.0.1", "proxmox", mac=None, detail={}, now=utcnow()) is None
+    assert observe.upsert("10.0.50.9", "proxmox", mac=None, detail={}, now=utcnow()) is not None
+
+
+def test_vlan_190_never_swept(app):
+    vlan(190, "10.0.190.0/24")
+    vlan(50, "10.0.50.0/24")
+    hosts = collect_sweep.targets("all")
+    assert "10.0.50.1" in hosts and not any(h.startswith("10.0.190.") for h in hosts)
+
+
 def test_upsert_keeps_first_seen(app):
+    vlan(50, "10.0.50.0/24")
     t0 = utcnow() - timedelta(days=2)
     observe.upsert("10.0.50.5", "arp", mac="AA-BB-CC-DD-EE-FF", detail={}, now=t0)
     db.session.commit()

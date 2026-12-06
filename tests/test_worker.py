@@ -38,7 +38,7 @@ def test_sweep_all_daily_at_3():
 
 def test_tick_runs_requests_first(app, monkeypatch):
     seen = []
-    monkeypatch.setattr(docsync, "sync", lambda force=False: seen.append(force))
+    monkeypatch.setattr(docsync, "sync", lambda force=False, allow_deletes=False: seen.append(force))
     jobs.request_job("docs-sync", {"force": True})
     monkeypatch.setattr(worker.collect_arp, "collect", lambda: None)
     monkeypatch.setattr(worker.collect_proxmox, "collect", lambda: None)

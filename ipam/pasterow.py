@@ -17,11 +17,26 @@ def vlan_of(ip: IpAddress) -> int | None:
     return pref.vlan.vid if pref and pref.vlan else None
 
 
+def _name(ip: IpAddress) -> str:
+    o = ip.owner
+    return o.name if o else (ip.dns_name.split(".")[0] if ip.dns_name else "")
+
+
+def missing(ip: IpAddress) -> list[str]:
+    """What the row lacks before it can go into assets.md (the import would skip or misfile it)."""
+    out = []
+    if not _name(ip):
+        out.append("a name (give it an owner or a DNS name)")
+    if isinstance(ip.owner, VirtualMachine) and not ip.owner.host_node:
+        out.append("the VM's node (Host column)")
+    return out
+
+
 def row(ip: IpAddress) -> str:
     o = ip.owner
-    name = o.name if o else (ip.dns_name.split(".")[0] if ip.dns_name else "?")
+    name = _name(ip)
     if isinstance(o, VirtualMachine):
-        host, vmid = o.host_node or "proxmox-01", o.vmid
+        host, vmid = o.host_node or "", o.vmid
     else:
         host, vmid = "physical", None
     desc = ip.description or (o.description if o else "")
@@ -32,8 +47,9 @@ def row(ip: IpAddress) -> str:
     return "| " + " | ".join(_cell(c) for c in cells) + " |"
 
 
-def object_row(o: Device | VirtualMachine) -> str:
-    """A row for an app device or VM that has no address yet (e.g. a template)."""
-    if isinstance(o, VirtualMachine):
+def object_row(o: Device | VirtualMachine) -> str | None:
+    """A Templates-table row for an app VM template. Anything else without an address has no assets.md row:
+    every VLAN table row needs an IP, so reserve one for it first."""
+    if isinstance(o, VirtualMachine) and o.kind == "template":
         return "| " + " | ".join(_cell(c) for c in [o.vmid, o.name, o.host_node, o.description]) + " |"
-    return "| " + " | ".join(_cell(c) for c in [o.name, "physical", "", "", o.description]) + " |"
+    return None

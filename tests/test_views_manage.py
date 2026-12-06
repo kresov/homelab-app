@@ -68,6 +68,9 @@ def test_reserve_from_queue_prefills_ptr_and_mac(client, app):
 def test_activate(client, app):
     vlan(50, "10.0.50.0/24")
     a = claim("10.0.50.7", "10.0.50.0/24", source="app")
+    ok(client.post(f"/ip-addresses/{a.id}/activate"))  # never seen: refused
+    assert db.session.get(IpAddress, a.id).status == "reserved"
+    seen("10.0.50.7")
     ok(client.post(f"/ip-addresses/{a.id}/activate"))
     assert db.session.get(IpAddress, a.id).status == "active"
 
@@ -96,7 +99,10 @@ def test_pasterow_vlan20_has_ip_type(client, seeded):
     from ipam import pasterow, reserve
 
     a = reserve.reserve("10.0.20.140", description="tablet")
-    assert pasterow.row(a) == "| ? | physical | 10.0.20.140 |  | DHCP (reserved) | tablet |"
+    assert pasterow.row(a) == "|  | physical | 10.0.20.140 |  | DHCP (reserved) | tablet |"
+    assert pasterow.missing(a) and "name" in pasterow.missing(a)[0]
+    a.dns_name = "tablet.home.vinscak.net"
+    assert pasterow.row(a).startswith("| tablet | physical |") and pasterow.missing(a) == []
 
 
 def test_sources_not_configured_banner(client, seeded):
@@ -164,3 +170,64 @@ def test_csrf_enforced():
         r = app.test_client().post("/jobs/docs-sync")
         assert r.status_code == 400
         assert JobRequest.query.count() == 0
+
+
+# ---------------------------------------------------------------- review fixes (2026-12-06)
+def test_new_vm_name_case_insensitive(client, seeded):
+    p = Prefix.query.filter_by(prefix="10.0.100.0/23").one()
+    r = client.post("/reserve", data={"prefix": p.id, "address": "10.0.100.150", "owner_kind": "new-vm",
+                                      "new_name": "CLAUDE", "new_node": "proxmox-01"})
+    assert r.status_code == 400 and "claude already exists" in r.get_data(as_text=True)
+    r = client.post("/new/device", data={"name": "Claude"})
+    assert r.status_code == 400 and "already exists" in r.get_data(as_text=True)
+
+
+def test_triage_next_stays_inside_app(client, app):
+    vlan(20, "10.0.20.0/24")
+    seen("10.0.20.99")
+    for bad in ("https://evil.example/", "//evil.example/x", "/\evil.example"):
+        r = client.post("/queue/10.0.20.99/triage", data={"state": "ignored", "next": bad})
+        assert r.headers["Location"].endswith("/queue"), bad
+    r = client.post("/queue/10.0.20.99/triage", data={"state": "ignored", "next": "/queue?tab=seen"})
+    assert r.headers["Location"].endswith("/queue?tab=seen")
+
+
+def test_activity_escapes_client_ip(client, app):
+    db.session.add(ChangeLog(actor="ui", object_type="vlan", object_id=1, object_repr="x", action="create",
+                             client_ip="<script>x</script>"))
+    db.session.commit()
+    b = ok(client.get("/activity"))
+    assert "<script>x</script>" not in b and "&lt;script&gt;" in b
+
+
+def test_delete_linked_tag_and_used_vlan(client, app):
+    p = vlan(60, "10.0.60.0/24")
+    v = db.session.get(Prefix, p.id).vlan
+    v.source = "app"
+    t = Tag(name="lab")
+    db.session.add(t)
+    db.session.flush()
+    db.session.add(TagLink(tag_id=t.id, object_type="vlan", object_id=v.id, source="app"))
+    db.session.commit()
+    ok(client.post(f"/delete/tag/{t.id}"))
+    assert TagLink.query.count() == 0
+    ok(client.post(f"/delete/vlan/{v.id}"))
+    assert db.session.get(Prefix, p.id).vlan_id is None
+
+
+def test_doc_device_role_editable(client, seeded):
+    d = Device.query.filter_by(name="gw-3600").one()
+    ok(client.post(f"/edit/device/{d.id}", data={"role": "firewall", "serial": "CP123", "device_type": "Quantum 3600"}))
+    d = db.session.get(Device, d.id)
+    assert (d.role, d.serial, d.device_type) == ("firewall", "CP123", "Quantum 3600")
+
+
+def test_sources_shows_held_deletions(client, seeded):
+    from ipam.models import DocImport
+
+    db.session.add(DocImport(ok=True, git_sha="x", stats={"held": {"count": 3, "reason": "test", "objects": ["vlan 50"]}}))
+    db.session.commit()
+    b = ok(client.get("/sources"))
+    assert "held back 3 deletion" in b and "Apply the deletions" in b
+    ok(client.post("/jobs/docs-sync", data={"force": "1", "allow_deletes": "1"}))
+    assert JobRequest.query.one().args == {"force": True, "allow_deletes": True}

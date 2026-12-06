@@ -18,18 +18,22 @@ def _summary(run) -> None:
 def seed_vip() -> int:
     """The Swarm VIP 10.0.100.40 on docker-01/02/03 (docker.md, not in assets.md). Idempotent."""
     from .models import Device, IpAddress, VirtualMachine
-    from .reserve import reserve
+    from .reserve import ReserveError, owner_named, reserve
 
     made = 0
     have = {a.owner_name.lower() for a in IpAddress.query.filter_by(host="10.0.100.40", role="vip").all()}
     for name in ("docker-01", "docker-02", "docker-03"):
         if name in have:
             continue
-        owner = VirtualMachine.query.filter_by(name=name).first() or Device.query.filter_by(name=name).first()
+        owner = owner_named(name)
         if owner is None:
             continue
-        reserve("10.0.100.40", description="Swarm VIP (keepalived), docker-internal: Traefik and every *.home name",
-                owner=owner, role="vip", status="active", actor="import")
+        try:
+            reserve("10.0.100.40", description="Swarm VIP (keepalived), docker-internal: Traefik and every *.home name",
+                    owner=owner, role="vip", status="active", actor="import")
+        except ReserveError as exc:  # e.g. assets.md now claims .40 itself
+            click.echo(f"seed: {name}: {exc}", err=True)
+            continue
         made += 1
     return made
 
@@ -44,13 +48,14 @@ def register(app) -> None:
 
     @app.cli.command("sync-docs")
     @click.option("--force", is_flag=True, help="Reconcile even if the file hasn't changed.")
+    @click.option("--allow-deletes", is_flag=True, help="Apply deletions even if the import would hold them.")
     @click.option("--file", "path", type=click.Path(exists=True, dir_okay=False), help="Read a local assets.md instead of GitHub.")
-    def sync_docs_cmd(force, path):
+    def sync_docs_cmd(force, allow_deletes, path):
         """Import assets.md (from GitHub, or --file)."""
         from . import docsync
 
         text = Path(path).read_text(encoding="utf-8") if path else None
-        _summary(docsync.sync(force=force, text=text))
+        _summary(docsync.sync(force=force, text=text, allow_deletes=allow_deletes))
 
     @app.cli.command("collect")
     @click.argument("source", type=click.Choice(["arp", "proxmox", "sweep-servers", "sweep-all"]))

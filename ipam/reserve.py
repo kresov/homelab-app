@@ -14,6 +14,16 @@ class ReserveError(ValueError):
     pass
 
 
+def owner_named(name: str, exclude=None):
+    """The device or VM with this name, ignoring case (the import matches names that way)."""
+    low = (name or "").strip().lower()
+    for model in (VirtualMachine, Device):
+        for o in model.query.filter(db.func.lower(model.name) == low).all():
+            if o is not exclude:
+                return o
+    return None
+
+
 def _serialise() -> None:
     """Hold a transaction-scoped lock so two reservations can't pick the same address (Postgres only)."""
     if db.engine.dialect.name == "postgresql":
@@ -77,6 +87,7 @@ def _interface_for(owner, prefix: str, actor: str) -> Interface:
 def reserve(host: str, *, prefix: str | None = None, description: str = "", dns_name: str = "",
             owner: Device | VirtualMachine | None = None, actor: str = "ui", role: str | None = None,
             status: str = "reserved", commit: bool = True) -> IpAddress:
+    _serialise()  # the claim check below and the insert must not interleave with another reservation
     try:
         h = str(net.parse_host(host))
     except ValueError as exc:

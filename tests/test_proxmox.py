@@ -1,6 +1,8 @@
 import pytest
 import requests
 
+from helpers import vlan
+
 from ipam import collect_proxmox
 from ipam.extensions import db
 from ipam.models import Interface, IpAddress, Observation, VirtualMachine
@@ -45,6 +47,7 @@ class Resp:
 @pytest.fixture
 def pve(app, monkeypatch):
     app.config["PROXMOX_TOKEN"] = "secret"
+    vlan(100, "10.0.100.0/23")
     routes = dict(ROUTES)
 
     def get(url, **kw):

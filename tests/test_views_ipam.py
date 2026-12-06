@@ -37,7 +37,7 @@ def test_prefix_map_slash23_cells(client, seeded):
 def test_conflict_cell_class(client, seeded):
     p = Prefix.query.filter_by(prefix="10.0.10.0/24").one()
     b = body(client.get(f"/prefixes/{p.id}"))
-    assert 'class="cell st-conflict" data-host="10.0.10.13"' in b
+    assert 'class="cell st-conflict unv" data-host="10.0.10.13"' in b  # unv: nothing watches VLAN 10 here
 
 
 def test_vlan_page_and_addresses_tab(client, seeded):

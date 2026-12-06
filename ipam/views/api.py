@@ -10,7 +10,7 @@ from ..changelog import record, snapshot
 from ..extensions import db
 from ..models import (Aggregate, Device, Interface, IpAddress, IpRange, Observation, Prefix, VirtualMachine, Vlan,
                       utcnow)
-from ..reserve import ReserveError, next_free, reserve, reserve_next
+from ..reserve import ReserveError, next_free, owner_named, reserve, reserve_next
 
 bp = Blueprint("api", __name__, url_prefix="/api")
 
@@ -142,21 +142,52 @@ def available_ips(oid):
                     for h in next_free(p.prefix, utcnow(), limit=limit)])
 
 
+def _body() -> dict:
+    body = request.get_json(silent=True)
+    if body is None:
+        return {}
+    if not isinstance(body, dict):
+        raise ReserveError("the body must be a JSON object")
+    return body
+
+
+def _text(body: dict, key: str, limit: int = 255) -> str:
+    v = body.get(key, "")
+    if v is None:
+        return ""
+    if not isinstance(v, str):
+        raise ReserveError(f"{key} must be a string")
+    if len(v) > limit:
+        raise ReserveError(f"{key} is longer than {limit} characters")
+    return v
+
+
+ROLES = (None, "gateway", "vip")
+
+
 def _owner_from(body):
     ref = body.get("owner") or body.get("assigned_object")
     if not ref:
         return None
-    if not isinstance(ref, dict) or ref.get("type") not in ("vm", "device") or not ref.get("name"):
+    if (not isinstance(ref, dict) or ref.get("type") not in ("vm", "device")
+            or not isinstance(ref.get("name"), str) or not ref["name"].strip()):
         raise ReserveError('owner must look like {"type": "vm" | "device", "name": "..."}')
+    name = ref["name"].strip()
+    if len(name) > 100:
+        raise ReserveError("owner name is longer than 100 characters")
     model = VirtualMachine if ref["type"] == "vm" else Device
-    o = model.query.filter(db.func.lower(model.name) == ref["name"].lower()).first()
+    o = owner_named(name)
+    if o is not None and not isinstance(o, model):
+        raise ReserveError(f"{o.name} is a {'VM' if isinstance(o, VirtualMachine) else 'device'}, not a {ref['type']}")
     if o is None:
         if not ref.get("create"):
-            raise ReserveError(f"no {ref['type']} named {ref['name']!r} (send \"create\": true to add it)")
-        o = model(name=ref["name"], source="app")
+            raise ReserveError(f"no {ref['type']} named {name!r} (send \"create\": true to add it)")
+        o = model(name=name, source="app")
         if ref["type"] == "vm":
-            o.host_node = ref.get("node") or ""
-            o.vmid = ref.get("vmid")
+            node, vmid = ref.get("node") or "", ref.get("vmid")
+            if not isinstance(node, str) or (vmid is not None and (not isinstance(vmid, int) or isinstance(vmid, bool))):
+                raise ReserveError("owner node must be a string and vmid a number")
+            o.host_node, o.vmid = node, vmid
         db.session.add(o)
         db.session.flush()
         record("api", o, "create", None, snapshot(o))
@@ -167,9 +198,9 @@ def _owner_from(body):
 @token_required
 def reserve_available(oid):
     p = _get(Prefix, oid)
-    body = request.get_json(silent=True) or {}
     try:
-        a = reserve_next(p.prefix, description=body.get("description", ""), dns_name=body.get("dns_name", ""),
+        body = _body()
+        a = reserve_next(p.prefix, description=_text(body, "description", 2000), dns_name=_text(body, "dns_name"),
                          owner=_owner_from(body), actor="api")
     except ReserveError as exc:
         db.session.rollback()
@@ -218,15 +249,18 @@ def address(oid):
 @bp.post("/ipam/ip-addresses/")
 @token_required
 def create_address():
-    body = request.get_json(silent=True) or {}
-    host = str(body.get("address", "")).split("/")[0]
-    status = body.get("status", "reserved")
-    if status not in ("active", "reserved", "deprecated", "dhcp"):
-        return _err(400, "status must be active, reserved, deprecated or dhcp")
     try:
-        a = reserve(host, prefix=body.get("prefix"), description=body.get("description", ""),
-                    dns_name=body.get("dns_name", ""), owner=_owner_from(body), actor="api",
-                    role=body.get("role") or None, status=status)
+        body = _body()
+        host = _text(body, "address", 18).split("/")[0]
+        status = body.get("status", "reserved")
+        if status not in ("active", "reserved", "deprecated", "dhcp"):
+            return _err(400, "status must be active, reserved, deprecated or dhcp")
+        role = body.get("role") or None
+        if role not in ROLES:
+            return _err(400, "role must be gateway, vip or empty")
+        a = reserve(host, prefix=_text(body, "prefix", 18) or None, description=_text(body, "description", 2000),
+                    dns_name=_text(body, "dns_name"), owner=_owner_from(body), actor="api",
+                    role=role, status=status)
     except ReserveError as exc:
         db.session.rollback()
         return _err(400, str(exc))
@@ -241,7 +275,10 @@ EDITABLE = {"status": ("active", "reserved", "deprecated", "dhcp"), "role": (Non
 @token_required
 def patch_address(oid):
     a = _get(IpAddress, oid)
-    body = request.get_json(silent=True) or {}
+    try:
+        body = _body()
+    except ReserveError as exc:
+        return _err(400, str(exc))
     if a.source == "docs":
         # only the app-only field may change on a doc row
         if set(body) - {"dns_name"}:
@@ -253,6 +290,9 @@ def patch_address(oid):
         allowed = EDITABLE[k]
         if allowed is not None and v not in allowed:
             return _err(400, f"{k} must be one of {[x for x in allowed if x]}")
+        limit = 255 if k == "dns_name" else 2000
+        if allowed is None and v is not None and (not isinstance(v, str) or len(v) > limit):
+            return _err(400, f"{k} must be a string of at most {limit} characters")
         setattr(a, k, v if v is not None or k == "role" else "")
     record("api", a, "update", before, snapshot(a))
     db.session.commit()

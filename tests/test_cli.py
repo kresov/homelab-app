@@ -1,3 +1,4 @@
+from ipam.extensions import db
 from ipam.models import IpAddress, Prefix
 
 
@@ -26,3 +27,16 @@ def test_seed_idempotent(app):
 def test_collect_not_configured_exits_0(app):
     r = app.test_cli_runner().invoke(args=["collect", "proxmox"])
     assert r.exit_code == 0 and "not configured" in r.output
+
+
+def test_seed_survives_docs_claiming_vip(app):
+    from ipam.models import Device
+
+    from helpers import claim, vlan
+
+    vlan(100, "10.0.100.0/23")
+    db.session.add(Device(name="docker-01", source="docs"))
+    db.session.commit()
+    claim("10.0.100.40", "10.0.100.0/23", owner="something-else")
+    r = app.test_cli_runner().invoke(args=["seed"])
+    assert r.exit_code == 0 and "0 VIP" in r.output

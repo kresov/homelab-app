@@ -18,6 +18,8 @@ from .models import (APP, DOCS, Aggregate, Cluster, Device, DocImport, Interface
                      TagLink, VirtualMachine, Vlan, utcnow)
 
 ACTOR = "import"
+# More doc objects than this disappearing in one import is held for a human to confirm (design §6.1).
+DELETE_LIMIT = 10
 INTERNAL_AGGREGATE = "10.0.0.0/16"
 CLUSTERS = {"proxmox": "Proxmox VE", "theisland": "THEISLAND (Hyper-V / Workstation)"}
 
@@ -57,7 +59,13 @@ def _apply(obj, fields: dict) -> bool:
 def _sync_set(model, kind: str, desired: dict, key_of, stats: _Stats, create_extra=None) -> tuple[dict, list]:
     """Reconcile one model. `desired` maps key -> doc fields. Returns key -> object (docs only).
     Also returns the docs objects that are gone from the file; the caller deletes them later, children first."""
-    existing = {key_of(o): o for o in model.query.all()}
+    existing = {}
+    for o in model.query.order_by(model.id).all():
+        k = key_of(o)
+        # Two rows can share a key (an app "Claude" next to the doc's "claude"): the doc row keeps it, so an app
+        # row is only adopted when no doc row stands for that key.
+        if k not in existing or (existing[k].source == APP and o.source == DOCS):
+            existing[k] = o
     result = {}
     for key, fields in desired.items():
         obj = existing.get(key)
@@ -85,8 +93,16 @@ def _sync_set(model, kind: str, desired: dict, key_of, stats: _Stats, create_ext
     return result, gone
 
 
+def detach_vlan(vlan_id: int) -> None:
+    """Clear every reference to a VLAN that's about to go (app interfaces and prefixes may point at a doc VLAN)."""
+    Interface.query.filter_by(vlan_id=vlan_id).update({"vlan_id": None}, synchronize_session="fetch")
+    Prefix.query.filter_by(vlan_id=vlan_id).update({"vlan_id": None}, synchronize_session="fetch")
+
+
 def _delete(objs, kind: str, stats: _Stats) -> None:
     for obj in objs:
+        if isinstance(obj, Vlan):
+            detach_vlan(obj.id)
         if isinstance(obj, Interface):
             for a in list(obj.addresses):
                 a.assigned_interface_id = None
@@ -105,7 +121,14 @@ def _owner_key(obj) -> tuple[str, str]:
     return ("device", obj.device.name.lower()) if obj.device_id else ("vm", obj.vm.name.lower())
 
 
-def reconcile(parsed: ParsedDoc, sha: str | None = None) -> dict:
+def skipped_warnings(parsed: ParsedDoc) -> list[str]:
+    """Warnings that mean part of the file wasn't read: anything it held would otherwise look deleted."""
+    return [w for w in parsed.warnings if "skipped" in w]
+
+
+def reconcile(parsed: ParsedDoc, sha: str | None = None, allow_deletes: bool = False) -> dict:
+    """Make the doc objects match the file. Deletions are held (nothing deleted, `held` in the stats) when
+    the parser skipped part of the file, or when more than DELETE_LIMIT objects would go, unless allow_deletes."""
     stats = _Stats({})
 
     # --- aggregates, VLANs, prefixes -------------------------------------------------
@@ -215,18 +238,31 @@ def reconcile(parsed: ParsedDoc, sha: str | None = None) -> dict:
             stats.bump("tag_link", "deleted")
 
     # --- deletions, children first ---------------------------------------------------
-    _delete(gone_ips, "ip_address", stats)
-    _delete(gone_ifaces, "interface", stats)
-    _delete(gone_vms, "virtual_machine", stats)
-    _delete(gone_devices, "device", stats)
-    _delete(gone_prefixes, "prefix", stats)
-    _delete(gone_vlans, "vlan", stats)
-    _delete(gone_aggs, "aggregate", stats)
+    gone = [("ip_address", gone_ips), ("interface", gone_ifaces), ("virtual_machine", gone_vms),
+            ("device", gone_devices), ("prefix", gone_prefixes), ("vlan", gone_vlans), ("aggregate", gone_aggs)]
+    total = sum(len(objs) for _, objs in gone)
+    skipped = skipped_warnings(parsed)
+    if total and not allow_deletes and (skipped or total > DELETE_LIMIT):
+        why = (f"the file had {len(skipped)} unreadable part(s)" if skipped
+               else f"{total} objects would be deleted (more than {DELETE_LIMIT})")
+        stats.data["held"] = {"count": total, "reason": why,
+                              "objects": [f"{kind} {_label(o)}" for kind, objs in gone for o in objs][:50]}
+    else:
+        for kind, objs in gone:
+            _delete(objs, kind, stats)
     db.session.commit()
     return stats.data
 
 
-def sync(force: bool = False, text: str | None = None):
+def _label(obj) -> str:
+    for attr in ("name", "address", "prefix", "vid"):
+        v = getattr(obj, attr, None)
+        if v is not None:
+            return str(v)
+    return f"#{obj.id}"
+
+
+def sync(force: bool = False, text: str | None = None, allow_deletes: bool = False):
     """The `docs-sync` job. `text` (a local file's content) skips GitHub: first run and tests."""
     cfg = current_app.config
     with jobs.job_run("docs-sync") as run:
@@ -241,16 +277,18 @@ def sync(force: bool = False, text: str | None = None):
                 sha = "local"
             imp.git_sha = sha
             last = DocImport.query.filter_by(ok=True).order_by(DocImport.id.desc()).first()
-            if not force and sha != "local" and last is not None and last.git_sha == sha:
+            if not force and not allow_deletes and sha != "local" and last is not None and last.git_sha == sha:
                 imp.ok, imp.stats, imp.warnings = True, {"unchanged": True}, last.warnings
                 run.stats = imp.stats
             else:
                 parsed = parse(text)
-                imp.stats = reconcile(parsed, sha)
+                imp.stats = reconcile(parsed, sha, allow_deletes=allow_deletes)
                 imp.warnings = parsed.warnings
                 imp.ok = True
                 run.stats = {"sha": sha[:12], "warnings": len(parsed.warnings), **{
-                    k: sum(v.values()) for k, v in imp.stats.items()}}
+                    k: sum(v.values()) for k, v in imp.stats.items() if k != "held"}}
+                if "held" in imp.stats:
+                    run.stats["held"] = imp.stats["held"]["count"]
         except Exception as exc:
             db.session.rollback()
             imp = DocImport(run_at=imp.run_at, git_sha=imp.git_sha, ok=False, message=f"{type(exc).__name__}: {exc}"[:2000])

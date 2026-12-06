@@ -11,6 +11,7 @@ from flask import current_app
 
 from . import jobs, net, observe
 from .extensions import db
+from .addrstate import UNROUTED_VIDS
 from .models import Prefix, Vlan, utcnow
 
 SERVERS_VID = 100
@@ -91,7 +92,7 @@ def probe(host: str, ports: list[int], timeout: float) -> dict | None:
 
 def targets(scope: str) -> list[str]:
     q = Prefix.query.outerjoin(Vlan).filter(Prefix.status == "active", Prefix.sweep_enabled.is_(True))
-    rows = q.all()
+    rows = [p for p in q.all() if not (p.vlan and p.vlan.vid in UNROUTED_VIDS)]  # VLAN 190: no route, never swept
     if scope == "servers":
         rows = [p for p in rows if p.vlan and p.vlan.vid == SERVERS_VID]
     hosts = []

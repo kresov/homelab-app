@@ -2,6 +2,8 @@
 from datetime import date
 
 from flask import Blueprint, abort, flash, redirect, render_template, request, url_for
+from urllib.parse import urlsplit
+
 from markupsafe import Markup
 
 from .. import addrstate, jobs, net, pasterow, queries
@@ -10,7 +12,7 @@ from ..extensions import db
 from ..listing import Column, Filter, ListSpec, chip, render
 from ..models import (Aggregate, ChangeLog, Cluster, Device, DocImport, Interface, IpAddress, IpRange, JobRun,
                       OBJECT_TYPES, Prefix, Tag, TagLink, Triage, VirtualMachine, Vlan, object_type)
-from ..reserve import ReserveError, next_free, reserve as do_reserve
+from ..reserve import ReserveError, next_free, owner_named, reserve as do_reserve
 from .common import get_or_404, obj_url
 
 bp = Blueprint("manage", __name__)
@@ -39,8 +41,8 @@ FIELDS = {
     "ip_address": [("status", "Status", ("active", "reserved", "deprecated", "dhcp"), False),
                    ("role", "Role", ("", "gateway", "vip"), False), ("dns_name", "DNS name", "text", True),
                    ("description", "Description", "textarea", False)],
-    "device": [("name", "Name", "text", False), ("role", "Role", "text", False), ("device_type", "Type", "text", False),
-               ("serial", "Serial", "text", False), ("description", "Description", "textarea", False),
+    "device": [("name", "Name", "text", False), ("role", "Role", "text", True), ("device_type", "Type", "text", True),
+               ("serial", "Serial", "text", True), ("description", "Description", "textarea", False),
                ("notes", "Notes", "textarea", True)],
     "virtual_machine": [("name", "Name", "text", False), ("vmid", "VMID", "int", False), ("host_node", "Node", "text", False),
                         ("kind", "Kind", ("qemu", "lxc", "template"), False), ("cluster_id", "Cluster", "cluster", False),
@@ -57,6 +59,10 @@ LIST_ENDPOINT = {"aggregate": "ipam.aggregates", "vlan": "ipam.vlans", "prefix":
 
 class FormError(ValueError):
     pass
+
+
+def clash_label(obj, col) -> str:
+    return str(getattr(obj, col))
 
 
 def _choices(kind):
@@ -146,9 +152,17 @@ def _apply_form(obj, otype: str, form, creating: bool) -> None:
               "device": ("name", Device), "virtual_machine": ("name", VirtualMachine), "tag": ("name", Tag)}
     if otype in unique:
         col, model = unique[otype]
-        clash = model.query.filter(getattr(model, col) == getattr(obj, col)).first()
+        value = getattr(obj, col)
+        if col == "name":  # names match ignoring case, like the import does
+            clash = model.query.filter(db.func.lower(model.name) == (value or "").lower()).first()
+        else:
+            clash = model.query.filter(getattr(model, col) == value).first()
         if clash is not None and clash is not obj:
-            raise FormError(f"{getattr(obj, col)} already exists")
+            raise FormError(f"{clash_label(clash, col)} already exists")
+    if otype in ("device", "virtual_machine"):
+        other = owner_named(obj.name, exclude=obj)
+        if other is not None:
+            raise FormError(f"{other.name} already exists as a {'VM' if isinstance(other, VirtualMachine) else 'device'}")
 
 
 def _form_ctx(otype, obj, values=None):
@@ -233,6 +247,12 @@ def delete(otype, oid):
         if isinstance(obj, Interface):
             for a in obj.addresses:
                 a.assigned_interface_id = None
+        if isinstance(obj, Tag):
+            TagLink.query.filter_by(tag_id=obj.id).delete()
+        if isinstance(obj, Vlan):
+            from ..docsync import detach_vlan
+
+            detach_vlan(obj.id)
         TagLink.query.filter_by(object_type=otype, object_id=obj.id).delete()
         record("ui", obj, "delete", snapshot(obj), None)
         db.session.delete(obj)
@@ -281,8 +301,9 @@ def reserve():
                 name = (f.get("new_name") or "").strip()
                 if not name:
                     raise ReserveError("give the new VM a name")
-                if VirtualMachine.query.filter_by(name=name).first() or Device.query.filter_by(name=name).first():
-                    raise ReserveError(f"{name} already exists: pick it under 'existing'")
+                clash = owner_named(name)
+                if clash is not None:
+                    raise ReserveError(f"{clash.name} already exists: pick it under 'existing'")
                 hint = _vmid_hint(f.get("address"))
                 owner = VirtualMachine(name=name, source="app", kind="qemu", host_node=(f.get("new_node") or "").strip(),
                                        vmid=hint["vmid"] if hint and f.get("use_vmid") and not hint["taken_by"] else None,
@@ -325,6 +346,15 @@ def reserve():
                            hint=_vmid_hint(form["address"]), selected=p)
 
 
+def _next(default: str) -> str:
+    """The form's `next`, if it's a path inside this app; otherwise `default`."""
+    target = request.form.get("next") or ""
+    parts = urlsplit(target)
+    if target.startswith("/") and not target.startswith("//") and not parts.scheme and not parts.netloc and "\\" not in target:
+        return target
+    return default
+
+
 def _valid(host) -> bool:
     try:
         net.parse_host(host)
@@ -336,7 +366,10 @@ def _valid(host) -> bool:
 @bp.post("/ip-addresses/<int:aid>/activate")
 def activate(aid):
     a = get_or_404(IpAddress, aid)
-    if a.source == "app" and a.status == "reserved":
+    now = queries.request_now()
+    if not addrstate.info(a.host, now).seen_since(now - addrstate.RECENT):
+        flash(f"{a.host} hasn't been seen on the network in the last 24 hours.", "error")
+    elif a.source == "app" and a.status == "reserved":
         before = snapshot(a)
         a.status = "active"
         record("ui", a, "update", before, snapshot(a))
@@ -372,14 +405,14 @@ def triage(host):
     db.session.add(t)
     db.session.commit()
     flash(f"{host}: {state.replace('-', ' ')}.", "ok")
-    return redirect(request.form.get("next") or url_for("manage.queue"))
+    return redirect(_next(url_for("manage.queue")))
 
 
 @bp.post("/queue/<host>/clear")
 def clear_triage(host):
     Triage.query.filter_by(address=host).delete()
     db.session.commit()
-    return redirect(request.form.get("next") or url_for("manage.queue", tab="ignored"))
+    return redirect(_next(url_for("manage.queue", tab="ignored")))
 
 
 # ------------------------------------------------------------------ docs bridge
@@ -388,7 +421,7 @@ def not_in_docs():
     groups = {}
     for a in IpAddress.query.filter_by(source="app").order_by(IpAddress.host_int).all():
         vid = pasterow.vlan_of(a)
-        groups.setdefault(vid, []).append({"obj": a, "row": pasterow.row(a)})
+        groups.setdefault(vid, []).append({"obj": a, "row": pasterow.row(a), "missing": pasterow.missing(a)})
     owners_with_ip = {a.owner.id for a in IpAddress.query.all() if a.owner is not None and isinstance(a.owner, Device)}
     vms_with_ip = {a.owner.id for a in IpAddress.query.all() if a.owner is not None and isinstance(a.owner, VirtualMachine)}
     loose = ([o for o in Device.query.filter_by(source="app") if o.id not in owners_with_ip]
@@ -412,8 +445,9 @@ def sources():
         rows.append({"kind": kind, "label": label, "secret": secret, "how": how, "runs": runs,
                      "configured": configured[kind]})
     imp = DocImport.query.order_by(DocImport.id.desc()).first()
+    held = imp.stats.get("held") if imp and imp.ok and imp.stats else None
     prefixes = sorted(Prefix.query.all(), key=lambda p: net.host_int(p.prefix.split("/")[0]))
-    return render_template("sources.html", rows=rows, imp=imp, prefixes=prefixes, unrouted=addrstate.UNROUTED_VIDS)
+    return render_template("sources.html", rows=rows, imp=imp, held=held, prefixes=prefixes, unrouted=addrstate.UNROUTED_VIDS)
 
 
 @bp.post("/prefixes/<int:pid>/sweep")
@@ -430,7 +464,10 @@ def toggle_sweep(pid):
 def run_job(kind):
     if kind not in JOB_KINDS:
         abort(404)
-    jobs.request_job(kind, {"force": True} if kind == "docs-sync" and request.form.get("force") else None)
+    args = None
+    if kind == "docs-sync":
+        args = {k: True for k in ("force", "allow_deletes") if request.form.get(k)} or None
+    jobs.request_job(kind, args)
     flash(f"Queued {kind}: the worker picks it up within a minute.", "ok")
     return redirect(request.referrer or url_for("manage.sources"))
 
@@ -459,6 +496,6 @@ def activity():
                    html=lambda c: chip(c.action, {"delete": "due", "merge": "books"}.get(c.action, ""))),
             Column("object", "Object", lambda c: f"{c.object_type} {c.object_repr}"),
             Column("client", "Client IP", lambda c: c.client_ip, optional=True,
-                   html=lambda c: Markup(f'<span class="muted" title="not the real client until TODO #44">{c.client_ip or "—"}</span>')),
+                   html=lambda c: Markup('<span class="muted" title="not the real client until TODO #44">{}</span>').format(c.client_ip or "—")),
         ],
     ))

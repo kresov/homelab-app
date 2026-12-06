@@ -263,7 +263,8 @@ def address(aid):
     return render_template(
         "object.html", obj=a, title=a.host, kind_label="IP address", facts=facts, tab=tab, chips=chips,
         lede=None, tags=tags_of(a), notes=None, actions=actions, changes=changes_of(a),
-        activate_url=act if a.status == "reserved" and a.source == "app" and i.observations else None,
+        activate_url=act if (a.status == "reserved" and a.source == "app"
+                             and i.seen_since(queries.request_now() - addrstate.RECENT)) else None,
         sections=[_evidence_section(i)],
     )
 

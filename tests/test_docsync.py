@@ -168,3 +168,77 @@ def test_fetch_assets_decodes(monkeypatch):
     monkeypatch.setattr(docsync.requests, "get", lambda *a, **k: R())
     cfg = {"GITHUB_REPO": "o/r", "GITHUB_PATH": "a.md", "GITHUB_REF": "main", "GITHUB_TOKEN": "t"}
     assert docsync.fetch_assets(cfg) == ("hello", "s1")
+
+
+# ---------------------------------------------------------------- review fixes (2026-12-06)
+def _one(host):
+    return IpAddress.query.filter_by(host=host).one()
+
+
+def test_case_variant_app_vm_does_not_hijack_doc_vm(app):
+    from ipam import reserve
+
+    docsync.reconcile(small())
+    doc = VirtualMachine.query.filter_by(name="claude").one()
+    app_vm = VirtualMachine(name="Claude", source="app")
+    db.session.add(app_vm)
+    db.session.commit()
+    reserve.reserve("10.0.100.150", owner=app_vm)
+    docsync.reconcile(small())
+    assert db.session.get(VirtualMachine, doc.id).source == "docs"
+    assert db.session.get(VirtualMachine, app_vm.id).source == "app"
+    assert _one("10.0.100.92").owner.id == doc.id
+    assert _one("10.0.100.150").owner.id == app_vm.id
+
+
+def test_vlan_removed_while_app_rows_point_at_it(app):
+    from ipam import reserve
+
+    two = SMALL.format(extra="") + """
+## VLAN 50 — Endpoints (10.0.50.0/24)
+
+| Name | Host | IP | VMID | Description |
+| --- | --- | --- | ---: | --- |
+| gw-3600-VLAN50 | physical | 10.0.50.1 | | gw-3600 |
+"""
+    docsync.reconcile(parse(two))
+    vm = VirtualMachine(name="box", source="app")
+    db.session.add(vm)
+    db.session.commit()
+    reserve.reserve("10.0.50.20", owner=vm)  # app interface on the doc VLAN 50
+    stats = docsync.reconcile(small())  # VLAN 50 gone from the file
+    assert stats["vlan"]["deleted"] == 1
+    assert Interface.query.filter_by(vm_id=vm.id).one().vlan_id is None
+    assert _one("10.0.50.20").source == "app"
+
+
+def test_unreadable_heading_holds_deletions(app):
+    docsync.reconcile(small())
+    claude = VirtualMachine.query.filter_by(name="claude").one()
+    claude.notes = "keep me"
+    db.session.commit()
+    broken = parse(SMALL.format(extra="").replace("(10.0.100.0/23)", "(10.0.100.0/23"))
+    assert docsync.skipped_warnings(broken)
+    stats = docsync.reconcile(broken)
+    assert stats["held"]["count"] >= 1
+    assert db.session.get(VirtualMachine, claude.id).notes == "keep me"
+    stats = docsync.reconcile(broken, allow_deletes=True)
+    assert "held" not in stats and db.session.get(VirtualMachine, claude.id) is None
+
+
+def test_mass_deletion_held_without_warnings(app):
+    rows = "\n".join(f"| vm-{i} | proxmox-01 | 10.0.100.{100 + i} | | x |" for i in range(12))
+    docsync.reconcile(small(rows))
+    stats = docsync.reconcile(small())
+    assert stats["held"]["count"] == 36  # 12 IPs, 12 interfaces and 12 VMs
+    assert VirtualMachine.query.filter(VirtualMachine.name.like("vm-%")).count() == 12
+
+
+def test_sync_records_held_and_cli_flag(app):
+    docsync.reconcile(small())
+    broken = SMALL.format(extra="").replace("(10.0.100.0/23)", "(10.0.100.0/23")
+    run = docsync.sync(text=broken)
+    assert run.stats["held"] >= 1
+    assert DocImport.query.order_by(DocImport.id.desc()).first().stats["held"]["count"] >= 1
+    r = app.test_cli_runner().invoke(args=["sync-docs", "--allow-deletes", "--file", __file__])  # any text: no tables
+    assert r.exit_code == 0 and VirtualMachine.query.count() == 0

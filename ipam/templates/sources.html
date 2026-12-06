@@ -3,6 +3,13 @@
 {% block title %}Sources{% endblock %}
 {% block content %}
 <div class="page-head"><div><h1>Sources</h1><p class="lede">Where the data comes from, how fresh it is, and what's not set up yet.</p></div></div>
+{% if held %}
+<section class="card" id="held">
+  <div class="banner warn">The last assets.md import held back {{ held.count }} deletion(s): {{ held.reason }}. Nothing was deleted. If the file is wrong, fix it and sync again; if those objects really are gone, apply the deletions.</div>
+  <ul class="plain small">{% for o in held.objects %}<li>{{ o }}</li>{% endfor %}{% if held.count > held.objects|length %}<li class="muted">… and {{ held.count - held.objects|length }} more</li>{% endif %}</ul>
+  <form method="post" action="{{ url_for('manage.run_job', kind='docs-sync') }}" class="inline-form">{{ csrf() }}<input type="hidden" name="force" value="1"><input type="hidden" name="allow_deletes" value="1"><button class="btn danger small" type="submit">Apply the deletions</button></form>
+</section>
+{% endif %}
 {% for r in rows %}
 <section class="card">
   <div class="card-head"><h2>{{ r.label }}</h2>

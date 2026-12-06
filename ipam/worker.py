@@ -91,7 +91,7 @@ def backup(now: datetime) -> JobRun:
 def _run_kind(kind: str, now: datetime, args: dict | None) -> None:
     args = args or {}
     if kind == "docs-sync":
-        docsync.sync(force=bool(args.get("force")))
+        docsync.sync(force=bool(args.get("force")), allow_deletes=bool(args.get("allow_deletes")))
     elif kind == "arp":
         collect_arp.collect()
     elif kind == "proxmox":

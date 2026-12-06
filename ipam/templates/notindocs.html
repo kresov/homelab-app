@@ -6,14 +6,15 @@
 <section class="card">
   <div class="card-head"><h2>{% if vid is not none %}VLAN {{ vid }}{% if vlans.get(vid) %} — {{ vlans[vid].name }}{% endif %}{% else %}Outside the VLAN tables{% endif %}</h2><span class="muted">{{ items|length }}</span></div>
   <table class="list compact"><thead><tr><th>Address</th><th>Row for assets.md</th></tr></thead><tbody>
-  {% for it in items %}<tr><td><a class="strong" href="{{ url_for('ipam.address', aid=it.obj.id) }}">{{ it.obj.host }}</a></td><td><code class="mono small">{{ it.row }}</code></td></tr>{% endfor %}
+  {% for it in items %}<tr><td><a class="strong" href="{{ url_for('ipam.address', aid=it.obj.id) }}">{{ it.obj.host }}</a></td><td>{% if it.missing %}<span class="chip warn">needs {{ it.missing|join(' and ') }}</span> <a href="{{ url_for('manage.edit', otype='ip_address', oid=it.obj.id) }}">edit</a><br>{% endif %}<code class="mono small">{{ it.row }}</code></td></tr>{% endfor %}
   </tbody></table>
 </section>
 {% endfor %}
 {% if loose %}
 <section class="card">
   <div class="card-head"><h2>Devices and VMs without an address</h2></div>
-  <table class="list compact"><tbody>{% for it in loose %}<tr><td><a href="{{ obj_url(it.obj) }}">{{ it.obj.name }}</a></td><td><code class="mono small">{{ it.row }}</code></td></tr>{% endfor %}</tbody></table>
+  <p class="small muted">Rows in the VLAN tables need an IP, so these have no row yet: reserve an address for them (VM templates go in the Templates table).</p>
+  <table class="list compact"><tbody>{% for it in loose %}<tr><td><a href="{{ obj_url(it.obj) }}">{{ it.obj.name }}</a></td><td>{% if it.row %}<code class="mono small">{{ it.row }}</code> <span class="muted small">Templates table</span>{% else %}<a class="btn small" href="{{ url_for('manage.reserve') }}">Reserve an address</a>{% endif %}</td></tr>{% endfor %}</tbody></table>
 </section>
 {% endif %}
 {% if not groups and not loose %}<div class="empty">Nothing: the app and assets.md agree.</div>{% endif %}
