@@ -291,3 +291,10 @@ def test_quick_find(client, seeded):
     assert b.count('href="/addr/') >= 8
     assert "Nothing matches" in ok(client.get("/find?q=zzznothing"))
     assert 'class="quickfind"' in ok(client.get("/"))
+
+
+def test_queue_buttons_return_under_prefix(client, app):
+    vlan(20, "10.0.20.0/24")
+    seen("10.0.20.98")
+    html = ok(client.get("/queue?tab=seen", environ_base={"HTTP_X_FORWARDED_PREFIX": "/ipam"}))
+    assert 'name="next" value="/ipam/queue?tab=seen"' in html

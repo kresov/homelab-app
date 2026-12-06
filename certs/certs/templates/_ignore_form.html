@@ -1,6 +1,6 @@
 <form method="post" action="{{ url_for('manage.toggle_ignore', eid=e.id) }}" class="inline-form">
   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-  <input type="hidden" name="next" value="{{ next or request.full_path.rstrip('?') }}">
+  <input type="hidden" name="next" value="{{ next or (request.script_root ~ request.full_path.rstrip('?')) }}">
   {% if not e.ignored %}<input type="text" name="note" placeholder="why (optional)" maxlength="500" style="width:130px">{% endif %}
   <button class="btn small ghost" type="submit">{{ 'Un-ignore' if e.ignored else 'Ignore' }}</button>
 </form>

@@ -239,3 +239,8 @@ def test_target_schedule_defaults_from_kind(client):
     client.post("/targets", data={"kind": "cidr", "value": "10.9.0.0/24", "enabled": "on"})
     got = {t.value: t.schedule for t in Target.query.all()}
     assert got == {"h1.example": "hourly", "h2.example": "hourly", "10.9.0.0/24": "nightly"}
+
+
+def test_ignore_button_returns_under_prefix(client, seeded_endpoint):
+    html = client.get("/installations", environ_base={"HTTP_X_FORWARDED_PREFIX": "/certs"}).get_data(as_text=True)
+    assert 'name="next" value="/certs/installations"' in html
