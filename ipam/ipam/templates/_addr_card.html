@@ -1,0 +1,24 @@
+{% from "macros.html" import state_chip, source_chip %}
+<div class="card-head"><h2>{{ i.host }}</h2>{{ state_chip(i.state) }}</div>
+{% for r in i.reasons %}<div class="banner {{ 'error' if i.state == 'conflict' else 'warn' }} small">{{ r }}</div>{% endfor %}
+{% if i.claims and not i.verifiable %}<div class="banner info small">No discovery source can reach this address, so it can't be verified.</div>{% endif %}
+<dl class="kv">
+  {% for c in i.claims %}
+  <dt>Claim</dt><dd><a href="{{ url_for('ipam.address', aid=c.id) }}">{{ c.owner_name or c.description or 'unassigned' }}</a> {{ source_chip(c.source) }}{% if c.role %} <span class="chip">{{ c.role }}</span>{% endif %}{% if c.description and c.owner_name %}<br><span class="small muted">{{ c.description }}</span>{% endif %}</dd>
+  {% endfor %}
+  {% if prefix %}<dt>Prefix</dt><dd><a href="{{ url_for('ipam.prefix', pid=prefix.id) }}">{{ prefix.prefix }}</a>{% if prefix.vlan %} · VLAN {{ prefix.vlan.vid }}{% endif %}</dd>{% endif %}
+  <dt>MAC</dt><dd class="mono">{{ i.mac or '—' }}{% if i.vendor %} <span class="small muted">{{ i.vendor }}</span>{% endif %}</dd>
+  <dt>PTR</dt><dd>{{ i.ptr or '—' }}</dd>
+  {% for o in i.observations|sort(attribute='source') %}
+  <dt>{{ o.source }}</dt><dd>{{ o.last_seen|local }}{% if o.detail.ports %} · ports {{ o.detail.ports|join(', ') }}{% endif %}{% if o.detail.name %} · {{ o.detail.name }} ({{ o.detail.vmid }}){% endif %}{% if o.detail.interface %} · {{ o.detail.interface }}{% endif %}</dd>
+  {% else %}<dt>Seen</dt><dd class="muted">never</dd>{% endfor %}
+  {% if i.triage %}<dt>Triage</dt><dd>{{ i.triage.state }}{% if i.triage.note %}: {{ i.triage.note }}{% endif %}</dd>{% endif %}
+</dl>
+<div class="form-actions" style="display:flex;gap:8px;flex-wrap:wrap">
+  {% if not i.claims and reserve_url %}<a class="btn primary small" href="{{ reserve_url }}">Reserve this</a>{% endif %}
+  {% if i.state == 'seen' and triage_url and not i.triage %}
+  <form method="post" action="{{ triage_url }}" class="inline-form"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="state" value="ignored"><button class="btn small" type="submit">Ignore</button></form>
+  <form method="post" action="{{ triage_url }}" class="inline-form"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="state" value="dhcp-expected"><button class="btn small" type="submit">DHCP expected</button></form>
+  {% endif %}
+  <a class="btn small ghost" href="{{ url_for('ipam.addr', host=i.host) }}">Open</a>
+</div>

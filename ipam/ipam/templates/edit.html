@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% from "macros.html" import csrf, source_chip %}
+{% block title %}{{ 'Edit' if obj else 'New' }} {{ label }}{% endblock %}
+{% block content %}
+<div class="page-head"><div><h1>{{ 'Edit' if obj else 'New' }} {{ label }}{% if obj %} {{ source_chip(obj.source) if obj.source is defined }}{% endif %}</h1>
+{% if locked %}<p class="lede">This comes from assets.md: change the greyed-out fields there. Tags and the app-only fields can be edited here.</p>{% endif %}</div></div>
+{% if error %}<div class="banner error" role="alert">{{ error }}</div>{% endif %}
+<form method="post" class="form card" style="max-width:640px">
+  {{ csrf() }}
+  <fieldset>
+  {% for f in fields %}
+    <label>{{ f.label }}
+      {% if f.locked %}<input value="{{ f.value }}" disabled>
+      {% elif f.choices %}<select name="{{ f.name }}">{% for v, n in f.choices %}<option value="{{ v }}" {{ 'selected' if v == f.value }}>{{ n }}</option>{% endfor %}</select>
+      {% elif f.kind == 'textarea' %}<textarea name="{{ f.name }}" rows="3">{{ f.value }}</textarea>
+      {% elif f.kind == 'date' %}<input type="date" name="{{ f.name }}" value="{{ f.value }}">
+      {% else %}<input name="{{ f.name }}" value="{{ f.value }}"{% if f.kind in ('int',) %} inputmode="numeric"{% endif %}>{% endif %}
+    </label>
+  {% endfor %}
+  {% if taggable %}<label>Tags <span class="hint">comma-separated; tags from assets.md groupings stay as they are</span><input name="tags" value="{{ tags }}"></label>{% endif %}
+  </fieldset>
+  <div class="form-actions"><button class="btn primary" type="submit">Save</button> <a class="btn ghost" href="javascript:history.back()">Cancel</a></div>
+</form>
+{% endblock %}

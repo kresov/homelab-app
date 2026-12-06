@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+{% from "macros.html" import csrf %}
+{% block title %}Reserve IP{% endblock %}
+{% block content %}
+<div class="page-head"><div><h1>Reserve an IP address</h1><p class="lede">The reservation lives here until you copy it into assets.md (see Not in docs yet).</p></div></div>
+{% if error %}<div class="banner error" role="alert">{{ error }}</div>{% endif %}
+<div class="editor">
+<form method="post" class="form card">
+  {{ csrf() }}
+  <fieldset><legend>Address</legend>
+    <label>Prefix
+      <select name="prefix" onchange="location.href='{{ url_for('manage.reserve') }}?prefix='+this.value">
+        <option value="">— pick —</option>
+        {% for p in prefixes %}<option value="{{ p.id }}" {{ 'selected' if selected and p.id == selected.id }}>{{ p.prefix }}{% if p.vlan %} · VLAN {{ p.vlan.vid }} {{ p.vlan.name }}{% endif %}</option>{% endfor %}
+      </select></label>
+    <label>Address <span class="hint">the next free one is filled in; type another if you want</span><input name="address" value="{{ form.address or '' }}" required></label>
+  </fieldset>
+  <fieldset><legend>What it's for</legend>
+    <label>Description<input name="description" value="{{ form.description or '' }}"></label>
+    <label>DNS name<input name="dns_name" value="{{ form.dns_name or '' }}" placeholder="name.home.vinscak.net"></label>
+    <label>MAC <span class="hint">optional; stored on the owner's interface</span><input name="mac" value="{{ form.mac or '' }}"></label>
+    <label>Hold until <span class="hint">optional; if the address still isn't in use by then, it shows up in the queue to release or extend</span><input type="date" name="hold_until" value="{{ form.get('hold_until', '') }}"></label>
+  </fieldset>
+  <fieldset><legend>Belongs to</legend>
+    {% set ok = form.get('owner_kind', 'none') %}
+    <div class="segmented">
+      {% for v, n in [('none', 'Nothing yet'), ('existing', 'Existing device or VM'), ('new-vm', 'New VM')] %}
+      <label><input type="radio" name="owner_kind" value="{{ v }}" {{ 'checked' if ok == v }}><span>{{ n }}</span></label>
+      {% endfor %}
+    </div>
+    <label>Existing <select name="owner"><option value="">—</option>{% for k, oid, name in owners %}<option value="{{ k }}:{{ oid }}" {{ 'selected' if form.get('owner') == k ~ ':' ~ oid }}>{{ name }}{{ ' (VM)' if k == 'vm' }}</option>{% endfor %}</select></label>
+    <div class="fields">
+      <label>New VM name<input name="new_name" value="{{ form.get('new_name', '') }}"></label>
+      <label>Node<input name="new_node" value="{{ form.get('new_node', '') }}" placeholder="proxmox-01"></label>
+    </div>
+    {% if hint %}<label class="check"><input type="checkbox" name="use_vmid" value="1" {{ 'checked' if not hint.taken_by }}{{ ' disabled' if hint.taken_by }}> Use VMID {{ hint.vmid }} (from the address){% if hint.taken_by %} <span class="chip warn">taken by {{ hint.taken_by }}</span>{% endif %}</label>{% endif %}
+  </fieldset>
+  <div class="form-actions"><button class="btn primary" type="submit">Reserve</button></div>
+</form>
+<aside class="card">
+  <div class="card-head"><h2>Before you reserve</h2></div>
+  <ul class="plain small">
+    <li>Next free skips claimed addresses, IP ranges, and anything seen on the network in the last 24 hours.</li>
+    <li>VMID convention (new-vm.md): third octet + last octet padded to three digits. 10.0.100.92 → 100092.</li>
+    <li>Agents can do the same through <code>POST /api/ipam/prefixes/&lt;id&gt;/available-ips/</code>.</li>
+  </ul>
+</aside>
+</div>
+{% endblock %}

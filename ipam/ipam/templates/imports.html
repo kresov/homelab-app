@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% block title %}Import log{% endblock %}
+{% block content %}
+<div class="page-head"><div><h1>Import log</h1><p class="lede">Every read of assets.md from GitHub. An unchanged file is skipped.</p></div></div>
+{% if rows %}
+<section class="card"><table class="list compact">
+  <thead><tr><th>Time</th><th>Commit</th><th>Result</th><th>Changes</th><th>Warnings</th></tr></thead>
+  <tbody>{% for r in rows %}
+  <tr><td class="date">{{ r.run_at|local }}</td><td class="mono small">{{ (r.git_sha or '')[:12] }}</td>
+  <td>{% if r.ok %}<span class="chip books">ok</span>{% else %}<span class="chip due">failed</span> <span class="small">{{ r.message }}</span>{% endif %}</td>
+  <td class="small">{% if r.stats and r.stats.unchanged %}unchanged{% elif r.stats %}{% if r.stats.held %}<span class="chip warn">{{ r.stats.held.count }} deletion(s) held</span> {% endif %}{% for k, v in r.stats.items() if k != 'held' %}{{ k.replace('_', ' ') }}: {% for a, n in v.items() %}{{ n }} {{ a }}{{ ', ' if not loop.last }}{% endfor %}{{ '; ' if not loop.last }}{% endfor %}{% else %}no changes{% endif %}</td>
+  <td class="small">{{ r.warnings|length if r.warnings else 0 }}</td></tr>
+  {% endfor %}</tbody>
+</table></section>
+{% else %}<div class="empty">No imports yet.</div>{% endif %}
+{% endblock %}

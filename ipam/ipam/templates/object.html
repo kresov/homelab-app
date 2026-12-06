@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+{% from "macros.html" import source_chip %}
+{% block title %}{{ title }}{% endblock %}
+{% block content %}
+<div class="page-head row">
+  <div>
+    <h1>{{ title }} {% if obj.source is defined %}{{ source_chip(obj.source) }}{% endif %}{% for c in chips %} <span class="chip {{ c[1] }}">{{ c[0] }}</span>{% endfor %}</h1>
+    {% if lede %}<p class="lede">{{ lede }}</p>{% endif %}
+  </div>
+  <div class="head-actions">
+    {% if activate_url %}<form method="post" action="{{ activate_url }}" class="inline-form"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn primary" type="submit" title="Something answers at this address: mark the reservation active">Mark active</button></form>{% endif %}
+    {% for label, url, cls in actions %}<a class="btn {{ cls }}" href="{{ url }}">{{ label }}</a>{% endfor %}</div>
+</div>
+<div class="tabs">
+  {% for slug, name in [('details', 'Details'), ('changelog', 'Changelog')] %}<a href="?tab={{ slug }}" class="{{ 'on' if slug == tab }}">{{ name }}{% if slug == 'changelog' %} <small>{{ changes|length }}</small>{% endif %}</a>{% endfor %}
+</div>
+{% if tab == 'changelog' %}
+  {% include "_changelog.html" %}
+{% else %}
+<div class="grid2 wide-left">
+  <section class="card">
+    <div class="card-head"><h2>{{ kind_label }}</h2></div>
+    <dl class="kv">{% for label, value in facts %}<dt>{{ label }}</dt><dd>{{ value if value not in (none, '') else '—' }}</dd>{% endfor %}</dl>
+  </section>
+  <section class="card">
+    <div class="card-head"><h2>Tags</h2></div>
+    {% if tags %}<p>{% for t in tags %}<span class="chip" title="{{ 'from assets.md groupings' if t.source == 'docs' else 'added in the app' }}">{{ t.tag.name }}</span> {% endfor %}</p>{% else %}<p class="muted">No tags.</p>{% endif %}
+    {% if notes %}<div class="card-head" style="margin-top:12px"><h2>Notes</h2></div><p>{{ notes }}</p>{% endif %}
+  </section>
+</div>
+{% for s in sections %}
+<section class="card">
+  <div class="card-head"><h2>{{ s.title }}</h2>{% if s.link %}<a href="{{ s.link[1] }}">{{ s.link[0] }}</a>{% endif %}</div>
+  {% if s.rows %}
+  <div class="table-scroll"><table class="list compact">
+    <thead><tr>{% for h in s.head %}<th>{{ h }}</th>{% endfor %}</tr></thead>
+    <tbody>{% for r in s.rows %}<tr>{% for v in r %}<td>{{ v if v not in (none, '') else '—' }}</td>{% endfor %}</tr>{% endfor %}</tbody>
+  </table></div>
+  {% else %}<p class="muted">{{ s.empty or 'None.' }}</p>{% endif %}
+</section>
+{% endfor %}
+{% endif %}
+{% endblock %}

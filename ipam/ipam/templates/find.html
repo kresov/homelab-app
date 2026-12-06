@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% from "macros.html" import state_chip %}
+{% block title %}Find{% endblock %}
+{% block content %}
+<div class="page-head"><div><h1>Find{% if q %}: {{ q }}{% endif %}</h1><p class="lede">An IP, a device or VM name, a DNS name (or part of one) or a MAC.</p></div></div>
+{% if infos %}
+<section class="card"><table class="list compact">
+  <thead><tr><th>Address</th><th>State</th><th>Owner</th><th>MAC</th><th>PTR</th></tr></thead>
+  <tbody>{% for i in infos %}
+  <tr><td><a class="strong" href="{{ url_for('ipam.addr', host=i.host) }}">{{ i.host }}</a></td><td>{{ state_chip(i.state) }}</td>
+  <td>{{ i.owner_name or '—' }}</td><td class="mono small">{{ i.mac or '—' }}</td><td class="small">{{ i.ptr or '—' }}</td></tr>
+  {% endfor %}</tbody>
+</table></section>
+{% elif q %}<div class="empty">Nothing matches {{ q }}.</div>{% endif %}
+{% endblock %}

@@ -1,0 +1,7 @@
+{% extends "base.html" %}
+{% from "macros.html" import csrf %}
+{% block title %}Delete{% endblock %}
+{% block content %}
+<div class="page-head"><div><h1>Delete {{ otype.replace('_', ' ') }}?</h1><p class="lede">{{ obj.name or obj.address or obj.prefix or (obj.start ~ '–' ~ obj.end) }} goes, and the change log keeps a copy.</p></div></div>
+<form method="post" class="inline-form">{{ csrf() }}<button class="btn danger" type="submit">Delete</button> <a class="btn ghost" href="{{ back }}">Cancel</a></form>
+{% endblock %}
