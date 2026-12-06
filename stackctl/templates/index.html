@@ -1,0 +1,2354 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>stackCTL</title>
+<link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='favicon.svg') }}">
+<script>
+  // Apply the saved palette and light/dark choice before first paint so there's
+  // no flash. "system" is resolved to light/dark here and kept in sync with the
+  // OS setting; the main script calls window.stackctlTheme.mode() on changes.
+  (function () {
+    const root = document.documentElement;
+    const get = k => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } };
+    const mq = window.matchMedia('(prefers-color-scheme: dark)');
+    let choice = get('stackctl.theme');
+    const resolve = () => {
+      root.dataset.mode = choice === 'light' || choice === 'dark' ? choice : (mq.matches ? 'dark' : 'light');
+    };
+    window.stackctlTheme = {
+      palettes: ['slate', 'classic', 'sage', 'graphite', 'rss'],
+      mode(c) { choice = c; resolve(); },
+      palette(p) { root.dataset.palette = this.palettes.includes(p) ? p : 'rss'; },
+    };
+    window.stackctlTheme.palette(get('stackctl.palette'));
+    // Cluster view for the RSS design (all | internal | dmz); the others ignore it.
+    const view = get('stackctl.view');
+    root.dataset.view = view === 'internal' || view === 'dmz' ? view : 'all';
+    resolve();
+    mq.addEventListener('change', resolve);
+  })();
+</script>
+<style>
+  /* Palettes. The head script sets data-palette (rss|classic|slate|sage|graphite;
+     rss is the default when nothing was picked) and data-mode (light|dark, already resolved from
+     "system") on <html>; each palette has one light and one dark block. Bare
+     :root is the no-JS fallback (classic light).
+     Every block must define the same tokens. */
+  :root { --radius: 14px; } /* shared by all palettes */
+  :root[data-mode="light"] { color-scheme: light; }
+  :root[data-mode="dark"] { color-scheme: dark; }
+
+  /* Slate + signal: cool neutrals; blue/violet are cluster identity only,
+     green/amber/red are status only. */
+  :root[data-palette="slate"][data-mode="light"] {
+    --bg: #F3F5F8;
+    --panel: #FFFFFF;
+    --panel-2: #EEF1F5;
+    --surface: #F8FAFC;
+    --control: #FFFFFF;
+    --control-hover: #EEF1F5;
+    --border: #D9DEE6;
+    --border-strong: #B8C0CC;
+    --text: #1B2430;
+    --muted: #5B6676;
+    --muted-rgb: 91,102,118;
+    --accent: #2F6FD0;
+    --accent-rgb: 47,111,208;
+    --accent-text: #2459AD;
+    --internal: #2F6FD0;
+    --internal-rgb: 47,111,208;
+    --dmz: #7A52C7;
+    --dmz-rgb: 122,82,199;
+    --ok: #1F8A4C;
+    --ok-rgb: 31,138,76;
+    --ok-text: #17703D;
+    --warn: #B26A00;
+    --warn-rgb: 178,106,0;
+    --warn-text: #8A5200;
+    --danger: #C7372F;
+    --danger-rgb: 199,55,47;
+    --danger-text: #A82A23;
+    --shadow: rgba(27,36,48,0.28);
+    --hover: rgba(27,36,48,0.04);
+    --on-solid: #FFFFFF;
+  }
+  :root[data-palette="slate"][data-mode="dark"] {
+    --bg: #0F1318;
+    --panel: #181D24;
+    --panel-2: #222933;
+    --surface: #1D232B;
+    --control: #252C36;
+    --control-hover: #2E3642;
+    --border: #2B323C;
+    --border-strong: #465060;
+    --text: #E6EAF0;
+    --muted: #97A1AF;
+    --muted-rgb: 151,161,175;
+    --accent: #6EA4F4;
+    --accent-rgb: 110,164,244;
+    --accent-text: #8DB8F7;
+    --internal: #6EA4F4;
+    --internal-rgb: 110,164,244;
+    --dmz: #A98BEB;
+    --dmz-rgb: 169,139,235;
+    --ok: #4CC27E;
+    --ok-rgb: 76,194,126;
+    --ok-text: #6FD498;
+    --warn: #E5A53A;
+    --warn-rgb: 229,165,58;
+    --warn-text: #F0BC62;
+    --danger: #F0726A;
+    --danger-rgb: 240,114,106;
+    --danger-text: #F59089;
+    --shadow: rgba(0,0,0,0.6);
+    --hover: rgba(255,255,255,0.045);
+    --on-solid: #0F1318;
+  }
+  /* Classic: the original stackctl colours (warm greys, green internal,
+     terracotta DMZ), kept as they were before the 2026-11-15 redesign. */
+  :root, :root[data-palette="classic"][data-mode="light"] {
+    --bg: #E2E2E2;
+    --panel: #EEECEB;
+    --panel-2: #E6E3E2;
+    --surface: #F5F4F3;
+    --control: #FBFAF9;
+    --control-hover: #F0EEED;
+    --border: #CFCBC9;
+    --border-strong: #B9B4B2;
+    --text: #33413D;
+    --muted: #5A5E5D; /* original #636766, nudged to reach 4.5:1 */
+    --muted-rgb: 90,94,93;
+    --accent: #4F8058;
+    --accent-rgb: 79,128,88;
+    --accent-text: #3D6845;
+    --internal: #4F8058;
+    --internal-rgb: 79,128,88;
+    --dmz: #B4694B;
+    --dmz-rgb: 180,105,75;
+    --ok: #4F8058;
+    --ok-rgb: 79,128,88;
+    --ok-text: #3D6845;
+    --warn: #B8862E;
+    --warn-rgb: 184,134,46;
+    --warn-text: #7A540E;
+    --danger: #B23A3A;
+    --danger-rgb: 178,58,58;
+    --danger-text: #9E2E2E;
+    --shadow: rgba(51,65,61,0.35);
+    --hover: rgba(51,65,61,0.045);
+    --on-solid: #FFFFFF;
+  }
+  :root[data-palette="classic"][data-mode="dark"] {
+    --bg: #191D1C;
+    --panel: #222726;
+    --panel-2: #2A302E;
+    --surface: #282E2C;
+    --control: #303735;
+    --control-hover: #39413F;
+    --border: #3C4442;
+    --border-strong: #56605D;
+    --text: #E1E6E4;
+    --muted: #A4ACA9; /* original #9BA3A0, nudged to reach 4.5:1 */
+    --muted-rgb: 164,172,169;
+    --accent: #7DB287;
+    --accent-rgb: 125,178,135;
+    --accent-text: #93C79D;
+    --internal: #7DB287;
+    --internal-rgb: 125,178,135;
+    --dmz: #D98E6E;
+    --dmz-rgb: 217,142,110;
+    --ok: #7DB287;
+    --ok-rgb: 125,178,135;
+    --ok-text: #93C79D;
+    --warn: #D9A94F;
+    --warn-rgb: 217,169,79;
+    --warn-text: #E8C077;
+    --danger: #E06A6A;
+    --danger-rgb: 224,106,106;
+    --danger-text: #F08A8A;
+    --shadow: rgba(0,0,0,0.55);
+    --hover: rgba(255,255,255,0.04);
+    --on-solid: #141716;
+  }
+
+  /* Refined sage: warm neutrals, sage internal, plum DMZ. Internal shares the
+     "healthy" green by design. */
+  :root[data-palette="sage"][data-mode="light"] {
+    --bg: #F1F0EC;
+    --panel: #FCFBF9;
+    --panel-2: #EFEDE8;
+    --surface: #F7F6F3;
+    --control: #FFFFFF;
+    --control-hover: #F0EEEA;
+    --border: #D8D4CD;
+    --border-strong: #BDB7AE;
+    --text: #25302C;
+    --muted: #565E5A;
+    --muted-rgb: 86,94,90;
+    --accent: #3F7A4D;
+    --accent-rgb: 63,122,77;
+    --accent-text: #32633E;
+    --internal: #3F7A4D;
+    --internal-rgb: 63,122,77;
+    --dmz: #8A4F7D;
+    --dmz-rgb: 138,79,125;
+    --ok: #3F7A4D;
+    --ok-rgb: 63,122,77;
+    --ok-text: #32633E;
+    --warn: #A8741A;
+    --warn-rgb: 168,116,26;
+    --warn-text: #7D540C;
+    --danger: #B23A3A;
+    --danger-rgb: 178,58,58;
+    --danger-text: #9A2E2E;
+    --shadow: rgba(37,48,44,0.28);
+    --hover: rgba(37,48,44,0.04);
+    --on-solid: #FFFFFF;
+  }
+  :root[data-palette="sage"][data-mode="dark"] {
+    --bg: #171A19;
+    --panel: #212524;
+    --panel-2: #2A2F2D;
+    --surface: #262B29;
+    --control: #2E3432;
+    --control-hover: #373E3B;
+    --border: #363C3A;
+    --border-strong: #505855;
+    --text: #E3E7E4;
+    --muted: #A3ACA8;
+    --muted-rgb: 163,172,168;
+    --accent: #7DB287;
+    --accent-rgb: 125,178,135;
+    --accent-text: #93C79D;
+    --internal: #7DB287;
+    --internal-rgb: 125,178,135;
+    --dmz: #C590B8;
+    --dmz-rgb: 197,144,184;
+    --ok: #7DB287;
+    --ok-rgb: 125,178,135;
+    --ok-text: #93C79D;
+    --warn: #D9A94F;
+    --warn-rgb: 217,169,79;
+    --warn-text: #E8C077;
+    --danger: #E06A6A;
+    --danger-rgb: 224,106,106;
+    --danger-text: #F08A8A;
+    --shadow: rgba(0,0,0,0.55);
+    --hover: rgba(255,255,255,0.04);
+    --on-solid: #141716;
+  }
+
+  /* Graphite + teal: ops-console look, designed dark-first; teal internal,
+     orange DMZ. */
+  :root[data-palette="graphite"][data-mode="light"] {
+    --bg: #F4F5F5;
+    --panel: #FFFFFF;
+    --panel-2: #ECEFEF;
+    --surface: #F8F9F9;
+    --control: #FFFFFF;
+    --control-hover: #ECEFEF;
+    --border: #D7DBDC;
+    --border-strong: #B7BEC0;
+    --text: #1D2426;
+    --muted: #5A6669;
+    --muted-rgb: 90,102,105;
+    --accent: #0E8577;
+    --accent-rgb: 14,133,119;
+    --accent-text: #0B6B60;
+    --internal: #0E8577;
+    --internal-rgb: 14,133,119;
+    --dmz: #C25E1B;
+    --dmz-rgb: 194,94,27;
+    --ok: #1F8A4C;
+    --ok-rgb: 31,138,76;
+    --ok-text: #17703D;
+    --warn: #A87400;
+    --warn-rgb: 168,116,0;
+    --warn-text: #7F5700;
+    --danger: #C7372F;
+    --danger-rgb: 199,55,47;
+    --danger-text: #A82A23;
+    --shadow: rgba(29,36,38,0.28);
+    --hover: rgba(29,36,38,0.04);
+    --on-solid: #FFFFFF;
+  }
+  :root[data-palette="graphite"][data-mode="dark"] {
+    --bg: #111416;
+    --panel: #1A1F22;
+    --panel-2: #232A2E;
+    --surface: #1F2528;
+    --control: #262D31;
+    --control-hover: #2F383D;
+    --border: #2E3538;
+    --border-strong: #48525A;
+    --text: #E4E8E9;
+    --muted: #93A0A3;
+    --muted-rgb: 147,160,163;
+    --accent: #2BB3A3;
+    --accent-rgb: 43,179,163;
+    --accent-text: #4FCDBD;
+    --internal: #2BB3A3;
+    --internal-rgb: 43,179,163;
+    --dmz: #F08A4B;
+    --dmz-rgb: 240,138,75;
+    --ok: #5CC98A;
+    --ok-rgb: 92,201,138;
+    --ok-text: #7DD8A3;
+    --warn: #E8B339;
+    --warn-rgb: 232,179,57;
+    --warn-text: #F2C760;
+    --danger: #F06A6A;
+    --danger-rgb: 240,106,106;
+    --danger-text: #F58C8C;
+    --shadow: rgba(0,0,0,0.6);
+    --hover: rgba(255,255,255,0.045);
+    --on-solid: #111416;
+  }
+
+  /* RSS: the rss / certs apps' D1 Ember (dark) and L1 Paper (light) skins.
+     Defines every stackctl token (for the parts that keep stackctl's own
+     styling) plus --r-* tokens for the RSS shell. RSS names are prefixed
+     because stackctl already uses --surface and --shadow for other things. */
+  :root[data-palette="rss"][data-mode="dark"] {
+    --radius: 10px;
+    --bg: #0e0b0c;
+    --panel: #171213;
+    --panel-2: #211a1c;
+    --surface: #1c1517;
+    --control: #171213;
+    --control-hover: #211a1c;
+    --border: #33282b;
+    --border-strong: #4d3e42;
+    --text: #f2eaeb;
+    --muted: #a8999c;
+    --muted-rgb: 168,153,156;
+    --accent: #e03b3f;
+    --accent-rgb: 224,59,63;
+    --accent-text: #ff6b6f;
+    --internal: #8aa0c8;
+    --internal-rgb: 138,160,200;
+    --dmz: #d0896a;
+    --dmz-rgb: 208,137,106;
+    --ok: #43c98a;
+    --ok-rgb: 67,201,138;
+    --ok-text: #43c98a;
+    --warn: #f2a541;
+    --warn-rgb: 242,165,65;
+    --warn-text: #f2a541;
+    --danger: #ff6b6b;
+    --danger-rgb: 255,107,107;
+    --danger-text: #ff6b6b;
+    --shadow: rgba(0,0,0,0.6);
+    --hover: rgba(255,255,255,0.04);
+    --on-solid: #FFFFFF;
+    --r-head: #1c1517;
+    --r-side-bg: #130f10;
+    --r-side-hover: #211a1c;
+    --r-side-on-bg: #3b1517;
+    --r-side-on-ink: #ff6b6f;
+    --r-box: 0 1px 0 rgba(255,255,255,0.03), 0 8px 24px rgba(0,0,0,0.35);
+    --r-font: "RSS Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  :root[data-palette="rss"][data-mode="light"] {
+    --radius: 10px;
+    --bg: #f7f3ef;
+    --panel: #fffdfb;
+    --panel-2: #f1ebe5;
+    --surface: #f1ebe5;
+    --control: #fffdfb;
+    --control-hover: #f1ebe5;
+    --border: #e6ddd5;
+    --border-strong: #cfc3b9;
+    --text: #2a2321;
+    --muted: #7d726d;
+    --muted-rgb: 125,114,109;
+    --accent: #c8282d;
+    --accent-rgb: 200,40,45;
+    --accent-text: #c8282d;
+    --internal: #4a6189;
+    --internal-rgb: 74,97,137;
+    --dmz: #9a4f30;
+    --dmz-rgb: 154,79,48;
+    --ok: #1f8a5a;
+    --ok-rgb: 31,138,90;
+    --ok-text: #1f8a5a;
+    --warn: #a86400;
+    --warn-rgb: 168,100,0;
+    --warn-text: #a86400;
+    --danger: #c2312f;
+    --danger-rgb: 194,49,47;
+    --danger-text: #c2312f;
+    --shadow: rgba(60,40,30,0.25);
+    --hover: rgba(60,40,30,0.04);
+    --on-solid: #FFFFFF;
+    --r-head: #f1ebe5;
+    --r-side-bg: #f1ebe5;
+    --r-side-hover: #e9e1d9;
+    --r-side-on-bg: #fffdfb;
+    --r-side-on-ink: #c8282d;
+    --r-box: 0 1px 2px rgba(60,40,30,0.06), 0 4px 14px rgba(60,40,30,0.05);
+    --r-font: "RSS DM Sans", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+
+  * { box-sizing: border-box; }
+  body {
+    font-family: -apple-system, "SF Pro Text", "Segoe UI", Inter, Roboto, sans-serif;
+    margin: 0;
+    padding: 2rem clamp(1rem, 4vw, 3.5rem) 4.5rem;
+    background: var(--bg);
+    color: var(--text);
+    min-height: 100vh;
+  }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  code, kbd { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.9em; }
+
+  /* ---------- header ---------- */
+  header.top {
+    display: flex; align-items: flex-end; justify-content: space-between;
+    flex-wrap: wrap; gap: 1rem 1.5rem; margin-bottom: 1.75rem;
+  }
+  h1 { font-size: 1.9rem; margin: 0 0 0.3rem 0; font-weight: 700; letter-spacing: -0.02em; color: var(--accent); }
+  .sub { color: var(--muted); font-size: 0.9rem; }
+  .tools { display: flex; align-items: center; gap: 0.75rem; flex-wrap: wrap; }
+  .search { position: relative; display: flex; align-items: center; }
+  .search input {
+    width: min(320px, 70vw); padding: 0.5rem 2.2rem 0.5rem 0.75rem; margin: 0;
+    font-size: 0.875rem; border-radius: 9px;
+  }
+  .search kbd {
+    position: absolute; right: 0.55rem; color: var(--muted); font-size: 0.75rem;
+    border: 1px solid var(--border); border-radius: 4px; padding: 0 0.3rem; pointer-events: none;
+  }
+  .search input:not(:placeholder-shown) + kbd { display: none; }
+  .toggle { display: inline-flex; align-items: center; gap: 0.4rem; font-size: 0.85rem; color: var(--muted); cursor: pointer; user-select: none; }
+  .toggle input { accent-color: var(--warn); width: 1rem; height: 1rem; margin: 0; }
+  .palette-menu > summary {
+    display: inline-flex; align-items: center; gap: 0.45rem;
+    padding: 0.38rem 0.6rem; border-radius: 9px; font-size: 0.85rem;
+  }
+  .palette-menu .caret { color: var(--muted); font-size: 0.7rem; }
+  .sw { display: inline-flex; gap: 3px; flex-shrink: 0; }
+  .sw i { display: block; width: 10px; height: 10px; border-radius: 50%; box-shadow: inset 0 0 0 1px rgba(0,0,0,0.15); }
+  .palette-menu .menu-pop { min-width: 230px; }
+  .palette-menu .menu-pop button { gap: 0.65rem; padding: 0.5rem 0.6rem; }
+  .pal-text { display: flex; flex-direction: column; text-align: left; line-height: 1.3; }
+  .pal-text b { font-weight: 600; }
+  .pal-text small { color: var(--muted); font-size: 0.75rem; }
+  .palette-menu .menu-pop button[aria-checked="true"] { background: var(--hover); }
+  .palette-menu .menu-pop button[aria-checked="true"]::after { content: "\2713"; margin-left: auto; color: var(--accent-text); font-weight: 700; }
+  .theme-switch {
+    display: inline-flex; padding: 2px; gap: 2px;
+    background: var(--panel-2); border: 1px solid var(--border); border-radius: 9px;
+  }
+  .theme-switch button {
+    border: none; background: transparent; color: var(--muted);
+    padding: 0.32rem 0.55rem; border-radius: 7px; font-size: 0.85rem;
+  }
+  .theme-switch button:hover { background: var(--hover); color: var(--text); border: none; }
+  .theme-switch button[aria-pressed="true"] {
+    background: var(--control); color: var(--text); box-shadow: 0 1px 3px -1px var(--shadow);
+  }
+
+  /* ---------- clusters ---------- */
+  #clusters {
+    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 1.5rem; align-items: start; margin-bottom: 1.75rem;
+  }
+  @media (max-width: 960px) { #clusters { grid-template-columns: 1fr; } }
+
+  .cluster {
+    background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius);
+    padding: 1.3rem 1.4rem 1.5rem; box-shadow: 0 6px 18px -12px var(--shadow);
+    position: relative; min-width: 0; overflow: hidden;
+  }
+  .cluster::before { content: ""; position: absolute; top: 0; left: 0; right: 0; height: 3px; }
+  .cluster.internal::before { background: linear-gradient(90deg, var(--internal), transparent); }
+  .cluster.dmz::before { background: linear-gradient(90deg, var(--dmz), transparent); }
+  .cluster.internal { background: linear-gradient(160deg, rgba(var(--internal-rgb),0.05), var(--panel) 55%); }
+  .cluster.dmz { background: linear-gradient(160deg, rgba(var(--dmz-rgb),0.05), var(--panel) 55%); }
+
+  .cluster-head { display: flex; align-items: center; flex-wrap: wrap; gap: 0.4rem 0.6rem; margin-bottom: 1rem; }
+  .cluster-head h2 { font-size: 1.05rem; margin: 0; font-weight: 650; }
+  .dot { width: 9px; height: 9px; border-radius: 50%; flex-shrink: 0; }
+  .cluster.internal .dot { background: var(--internal); }
+  .cluster.dmz .dot { background: var(--dmz); }
+  .cluster-counts { color: var(--muted); font-size: 0.8rem; font-variant-numeric: tabular-nums; }
+  .cluster-counts .bad { color: var(--danger-text); font-weight: 650; }
+  .cluster-status {
+    margin-left: auto; display: inline-flex; align-items: center; gap: 0.4rem;
+    color: var(--muted); font-size: 0.75rem; font-variant-numeric: tabular-nums;
+  }
+  .cluster-status.failing { color: var(--warn-text); font-weight: 600; }
+  .pulse { width: 6px; height: 6px; border-radius: 50%; background: var(--ok); animation: pulse 2s infinite; }
+  .cluster-status.failing .pulse { background: var(--warn); animation: none; }
+  @keyframes pulse { 0%,100% { opacity: 1; } 50% { opacity: 0.3; } }
+
+  .cluster-error, .stale-banner {
+    font-size: 0.85rem; padding: 0.6rem 0.8rem; border-radius: 10px; margin-bottom: 0.8rem;
+    overflow-wrap: anywhere;
+  }
+  .cluster-error { color: var(--danger-text); background: rgba(var(--danger-rgb),0.08); border: 1px solid rgba(var(--danger-rgb),0.3); }
+  .stale-banner { color: var(--warn-text); background: rgba(var(--warn-rgb),0.12); border: 1px solid rgba(var(--warn-rgb),0.4); }
+  .stale-banner b { font-weight: 650; }
+  .is-stale { opacity: 0.55; filter: grayscale(0.5); }
+
+  /* ---------- stack cards ---------- */
+  .stack-card {
+    background: var(--surface); border: 1px solid var(--border); border-radius: 10px;
+    margin-bottom: 0.7rem;
+  }
+  .stack-card.st-transitioning { border-left: 3px solid var(--warn); }
+  .stack-card.st-partial { border-left: 3px solid rgba(var(--warn-rgb),0.55); }
+  .stack-head {
+    display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap;
+    gap: 0.5rem 0.75rem; padding: 0.5rem 0.7rem 0.5rem 0.5rem; cursor: pointer; border-radius: 10px;
+  }
+  .stack-head:hover { background: var(--hover); }
+  .stack-card.expanded .stack-head { border-bottom: 1px solid var(--border); border-radius: 10px 10px 0 0; }
+  .stack-toggle {
+    display: flex; align-items: center; flex-wrap: wrap; gap: 0.45rem 0.6rem; min-width: 0;
+    background: none; border: none; padding: 0.25rem 0.35rem; margin: 0; text-align: left;
+    color: inherit; font: inherit; border-radius: 6px;
+  }
+  .stack-toggle:hover { background: none; }
+  .chevron { color: var(--text); font-size: 1.1rem; line-height: 1; transition: transform 0.15s ease; flex-shrink: 0; }
+  .stack-card.expanded .chevron { transform: rotate(90deg); }
+  .stack-name { font-weight: 650; font-size: 0.95rem; }
+  .stack-summary { color: var(--muted); font-size: 0.8rem; }
+  .stack-summary .bad { color: var(--danger-text); font-weight: 600; }
+  /* Badge beside the status pill; only the red unhealthy-count variant is used. */
+  .svc-count {
+    display: inline-flex; align-items: center; justify-content: center; min-width: 1.35rem; height: 1.35rem;
+    padding: 0 0.3rem; border-radius: 5px; box-sizing: border-box;
+    background: var(--panel-2); border: 1px solid var(--border); color: var(--muted);
+    font-size: 0.72rem; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1;
+  }
+  .svc-count.bad { background: rgba(var(--danger-rgb),0.1); border-color: rgba(var(--danger-rgb),0.35); color: var(--danger-text); }
+  .head-badges { display: inline-flex; align-items: center; gap: 0.45rem; white-space: nowrap; }
+  .svc-count + .svc-count { margin-left: -0.2rem; }
+  /* Stack CPU / MEM chips. The bottom bar is relative to the heaviest stack in
+     the same cluster, so the big consumers stand out when scanning. */
+  /* Sits between the stack name and the action buttons, pushed right so the
+     chips line up in a column across stacks. */
+  .stack-usage { display: inline-flex; gap: 0.3rem; margin-left: auto; flex-shrink: 0; }
+  /* Keep name | chips | actions on one row; the name block wraps internally
+     (status badges drop under the name) before the actions get pushed down. */
+  .stack-head { flex-wrap: nowrap; }
+  .stack-toggle { flex: 1 1 auto; }
+  @container (max-width: 560px) {
+    .stack-head { flex-wrap: wrap; }
+  }
+  .u-chip.cpu { width: 4.45rem; }
+  .u-chip.mem { width: 5.7rem; }
+  .u-chip {
+    position: relative; overflow: hidden; display: inline-flex; align-items: baseline; gap: 0.25rem;
+    padding: 0.08rem 0.38rem 0.2rem; border-radius: 5px; box-sizing: border-box;
+    background: var(--panel-2); border: 1px solid var(--border); font-size: 0.7rem; line-height: 1.3;
+  }
+  .u-chip .u-k { color: var(--muted); font-size: 0.56rem; font-weight: 700; letter-spacing: 0.05em; }
+  .u-chip .u-v { color: var(--text); font-weight: 650; font-variant-numeric: tabular-nums; margin-left: auto; }
+  .u-chip .u-bar {
+    position: absolute; left: 0; bottom: 0; height: 3px; border-radius: 0 2px 2px 0;
+    background: var(--accent); opacity: 0.8; transition: width 0.4s ease;
+  }
+  .u-chip.mem .u-bar { opacity: 0.5; }
+  .u-chip.warm .u-v { color: var(--warn-text); }
+  .u-chip.warm .u-bar { background: var(--warn); opacity: 0.9; }
+  .u-chip.idle .u-v { color: var(--muted); font-weight: 500; }
+  .stack-actions { display: flex; align-items: center; gap: 0.3rem; flex-shrink: 0; }
+  .stack-body { display: none; overflow-x: auto; }
+  .stack-card.expanded .stack-body { display: block; }
+
+  table { width: 100%; border-collapse: collapse; }
+  th, td { text-align: left; padding: 0.5rem 0.9rem; font-size: 0.84rem; vertical-align: middle; }
+  th { color: var(--muted); font-weight: 600; font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.04em; }
+  tbody tr { border-top: 1px solid var(--border); transition: background 0.12s ease; }
+  tbody tr:hover { background: var(--hover); }
+  tbody tr.bad { background: rgba(var(--warn-rgb),0.07); }
+  tbody tr.match .svc-name { font-weight: 650; }
+  .svc-name { overflow-wrap: break-word; font-weight: 550; }
+  /* Dot stays pinned left of the first line; only the label block wraps. */
+  .svc-line { display: flex; align-items: baseline; gap: 0.45rem; }
+  .svc-label { flex: 1 1 auto; min-width: 0; display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 0.15rem 0.4rem; }
+  .svc-dot { flex-shrink: 0; width: 9px; height: 9px; border-radius: 50%; background: var(--ok); cursor: help; align-self: flex-start; margin-top: 0.36em; }
+  .svc-dot.partial { background: var(--warn); }
+  .svc-dot.down { background: var(--danger); box-shadow: 0 0 0 3px rgba(var(--danger-rgb),0.18); }
+  .svc-dot.stopped { background: transparent; border: 1.5px solid rgba(var(--muted-rgb),0.8); box-sizing: border-box; }
+  .svc-reps { font-size: 0.7rem; font-weight: 650; font-variant-numeric: tabular-nums; color: var(--muted); }
+  .svc-reps.partial { color: var(--warn-text); }
+  .svc-reps.down { color: var(--danger-text); }
+  .mode-tag { margin-left: 0 !important; }
+  .image { color: var(--muted); font-size: 0.8rem; overflow-wrap: break-word; }
+  .ports { font-size: 0.75rem; line-height: 1.3; }
+  .ports a { color: var(--text); text-decoration: none; }
+  .ports a:hover { border-color: var(--muted); text-decoration: underline; }
+  .ports .p-tgt, .ports .p-mode { color: var(--muted); font-variant-numeric: tabular-nums; }
+  .ports .p-pub { display: inline-block; font-variant-numeric: tabular-nums; border: 1px solid var(--border); border-radius: 4px;
+                  padding: 0 0.3rem; margin: 0.1rem 0.2rem 0.1rem 0; background: var(--panel-2); white-space: nowrap; cursor: default; }
+  .ports .p-pub.host { border-style: dashed; }
+  /* Badges wrap onto more lines instead of stretching the row: min width keeps
+     ~3 badges per line (so short lists don't stack vertically), max ~5. */
+  .ports-wrap { display: flex; flex-wrap: wrap; gap: 0.2rem; min-width: 7.5rem; max-width: 12.5rem; }
+  .ports-wrap .p-pub { margin: 0; }
+  td.col-node { white-space: nowrap; }
+  .ports a.p-pub { cursor: pointer; }
+  .ports-inline { display: none; margin-top: 0.2rem; font-weight: 400; }
+  .usage { white-space: nowrap; font-variant-numeric: tabular-nums; font-size: 0.78rem; line-height: 1.25; }
+  .usage .u-mem { color: var(--muted); }
+  .usage .u-hot { color: var(--danger-text); font-weight: 600; }
+  .svc-actions { white-space: nowrap; text-align: right; }
+  .svc-actions button + button { margin-left: 0.2rem; }
+  .node-badge {
+    display: inline-block; background: var(--panel-2); border: 1px solid var(--border); border-radius: 5px;
+    padding: 0.05rem 0.4rem; font-size: 0.75rem; color: var(--muted); margin: 0.1rem 0.2rem 0.1rem 0; white-space: nowrap;
+  }
+  /* Sized by the cluster column, not the window: two columns side by side are
+     narrow even on a wide screen. */
+  .stack-list { container-type: inline-size; }
+  @container (max-width: 720px) {
+    .svc-actions .lbl { display: none; }
+    .svc-actions button { padding: 0.32rem 0.5rem; }
+  }
+  .mode-tag {
+    font-size: 0.68rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.03em; white-space: nowrap;
+    color: var(--muted); border: 1px solid var(--border); border-radius: 4px; padding: 0 0.3rem; margin-left: 0.2rem;
+  }
+  @container (max-width: 760px) {
+    .col-image { display: none; }
+  }
+  @container (max-width: 560px) {
+    .col-ports { display: none; }
+    .ports-inline { display: block; }
+    th, td { padding: 0.45rem 0.6rem; }
+  }
+  .nodes-inline { display: none; margin-top: 0.2rem; }
+  @container (max-width: 420px) {
+    .stack-actions .lbl { display: none; }
+    .col-node { display: none; }
+    .nodes-inline { display: block; }
+    th, td { padding: 0.45rem 0.4rem; }
+    th:first-child, td:first-child { padding-left: 0.7rem; }
+    .svc-actions button { padding: 0.3rem 0.4rem; }
+  }
+
+  /* ---------- pills ---------- */
+  .pill {
+    display: inline-flex; align-items: center; gap: 0.35rem; white-space: nowrap;
+    padding: 0.15rem 0.55rem; border-radius: 999px;
+    font-size: 0.75rem; font-weight: 600; font-variant-numeric: tabular-nums;
+  }
+  .pill.up { background: rgba(var(--ok-rgb),0.14); color: var(--ok-text); }
+  .pill.down { background: rgba(var(--muted-rgb),0.15); color: var(--muted); }
+  .pill.mid { background: rgba(var(--warn-rgb),0.16); color: var(--warn-text); }
+  .pill .dotsm { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+
+  /* ---------- buttons ---------- */
+  button {
+    display: inline-flex; align-items: center; gap: 0.3rem;
+    background: var(--control); color: var(--text); border: 1px solid var(--border);
+    border-radius: 7px; padding: 0.32rem 0.6rem; margin: 0;
+    font: inherit; font-size: 0.8rem; line-height: 1.2; cursor: pointer;
+    transition: background 0.12s ease, border-color 0.12s ease;
+  }
+  button:hover { background: var(--control-hover); border-color: var(--border-strong); }
+  button .ico { font-size: 0.8em; line-height: 1; }
+  button.primary { border-color: rgba(var(--accent-rgb),0.45); color: var(--accent-text); }
+  button.primary:hover { background: rgba(var(--accent-rgb),0.1); }
+  button.start { border-color: rgba(var(--ok-rgb),0.45); color: var(--ok-text); }
+  button.start:hover { background: rgba(var(--ok-rgb),0.1); }
+  button.stop, button.danger { border-color: rgba(var(--danger-rgb),0.45); color: var(--danger-text); }
+  button.stop:hover, button.danger:hover { background: rgba(var(--danger-rgb),0.09); }
+  button.restart { border-color: rgba(var(--warn-rgb),0.5); color: var(--warn-text); }
+  button.restart:hover { background: rgba(var(--warn-rgb),0.1); }
+  button.solid-danger { background: var(--danger); border-color: var(--danger); color: var(--on-solid); }
+  button.solid-danger:hover { background: var(--danger-text); }
+  button.solid-primary { background: var(--accent); border-color: var(--accent); color: var(--on-solid); }
+  button.solid-primary:hover { background: var(--accent-text); }
+  button:disabled, button:disabled:hover {
+    opacity: 0.4; cursor: not-allowed;
+    background: var(--control); border-color: var(--border); color: var(--muted);
+  }
+  button.loading:disabled { opacity: 0.85; }
+  .spin {
+    display: inline-block; width: 0.8em; height: 0.8em; border-radius: 50%;
+    border: 2px solid currentColor; border-right-color: transparent;
+    animation: spin 0.7s linear infinite;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  /* ---------- overflow menu ---------- */
+  details.menu { position: relative; }
+  details.menu > summary {
+    list-style: none; cursor: pointer; user-select: none;
+    padding: 0.2rem 0.5rem; border: 1px solid var(--border); border-radius: 7px;
+    background: var(--control); color: var(--text); font-size: 0.9rem; line-height: 1.2;
+  }
+  details.menu > summary::-webkit-details-marker { display: none; }
+  details.menu > summary:hover { background: var(--control-hover); border-color: var(--border-strong); }
+  details.menu.disabled > summary { opacity: 0.4; pointer-events: none; }
+  .menu-pop {
+    position: absolute; right: 0; top: calc(100% + 4px); z-index: 10; min-width: 170px;
+    background: var(--panel); border: 1px solid var(--border); border-radius: 9px;
+    box-shadow: 0 10px 28px -10px var(--shadow); padding: 0.3rem; display: flex; flex-direction: column; gap: 0.15rem;
+  }
+  .menu-pop button { width: 100%; border-color: transparent; background: transparent; justify-content: flex-start; padding: 0.45rem 0.6rem; }
+  .menu-pop button:hover { background: var(--hover); border-color: transparent; }
+  .menu-pop button.danger { color: var(--danger-text); }
+  /* The service table scrolls sideways, which would clip a dropdown inside it,
+     so the service menu is one page-level popup placed next to its button. */
+  .svc-pop { position: fixed; right: auto; top: 0; left: 0; z-index: 20; min-width: 260px; max-width: min(360px, calc(100vw - 16px)); }
+  .svc-pop[hidden] { display: none; }
+  .svc-actions button.dots { letter-spacing: 0.05em; }
+  .svc-actions button.dots .lbl { display: none; }
+  .img-info { padding: 0.4rem 0.6rem 0.5rem; font-size: 0.8rem; border-bottom: 1px solid var(--border); margin-bottom: 0.15rem; }
+  .img-info .ii-row { display: flex; gap: 0.6rem; padding: 0.12rem 0; }
+  .img-info .ii-row > span:first-child { color: var(--muted); min-width: 4.2rem; flex: none; }
+  .img-info code { overflow-wrap: anywhere; font-size: 0.78rem; }
+  .img-info .ii-status { margin-top: 0.35rem; font-weight: 600; display: flex; align-items: center; gap: 0.35rem; overflow-wrap: anywhere; }
+  .ii-status.ok { color: var(--ok-text); }
+  .ii-status.upd { color: var(--accent-text); }
+  .ii-status.warn { color: var(--warn-text); }
+  .ii-status.err { color: var(--danger-text); font-weight: 500; }
+
+  /* ---------- node cards ---------- */
+  .node-strip { display: flex; gap: 0.6rem; flex-wrap: wrap; margin-bottom: 1rem; }
+  .node-card {
+    flex: 1 1 150px; background: var(--surface); border: 1px solid var(--border); border-radius: 10px;
+    padding: 0.6rem 0.75rem; min-width: 0;
+  }
+  .node-card.down { border-color: rgba(var(--danger-rgb),0.5); }
+  .node-name { font-weight: 620; font-size: 0.84rem; display: flex; align-items: center; gap: 0.4rem; min-width: 0; }
+  .node-name .host { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .node-dot { width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; }
+  .node-dot.ok { background: var(--ok); }
+  .node-dot.down { background: var(--danger); }
+  .node-tag {
+    font-size: 0.68rem; text-transform: uppercase; letter-spacing: 0.03em; font-weight: 600;
+    color: var(--accent-text); border: 1px solid rgba(var(--accent-rgb),0.4); border-radius: 4px; padding: 0 0.3rem;
+  }
+  .node-tag.bad { color: var(--danger-text); border-color: rgba(var(--danger-rgb),0.45); }
+  .meter { display: grid; grid-template-columns: 2.2rem 1fr 3.4rem; align-items: center; gap: 0.45rem; margin-top: 0.45rem; font-size: 0.75rem; color: var(--muted); }
+  .m-bar { height: 6px; border-radius: 3px; background: rgba(var(--muted-rgb),0.2); overflow: hidden; }
+  .m-fill { display: block; height: 100%; border-radius: 3px; background: var(--ok); transition: width 0.4s ease; }
+  .m-fill.warn { background: var(--warn); }
+  .m-fill.crit { background: var(--danger); }
+  .m-val { text-align: right; color: var(--text); font-weight: 600; font-variant-numeric: tabular-nums; }
+  .node-foot { margin-top: 0.45rem; font-size: 0.75rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .node-foot b { color: var(--text); font-weight: 600; }
+  .node-err { margin-top: 0.45rem; font-size: 0.78rem; color: var(--warn-text); cursor: help; }
+
+  /* ---------- deploy box ---------- */
+  .deploy-box {
+    background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius);
+    padding: 1.2rem 1.4rem; max-width: 760px; box-shadow: 0 6px 18px -12px var(--shadow);
+  }
+  .deploy-box .title { font-weight: 650; margin-bottom: 0.25rem; font-size: 0.95rem; }
+  .deploy-box .hint { color: var(--muted); font-size: 0.8rem; margin-bottom: 0.8rem; }
+  .deploy-row { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; }
+  select, input[type=text], input[type=search] {
+    background: var(--control); color: var(--text); border: 1px solid var(--border);
+    border-radius: 7px; padding: 0.42rem 0.55rem; font: inherit; font-size: 0.84rem; min-width: 0;
+  }
+  /* Native select arrows hug the right border and differ per browser; draw
+     our own thin chevron. Mid-grey stroke reads on light and dark themes. */
+  select {
+    -webkit-appearance: none; appearance: none; padding-right: 2rem; cursor: pointer;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5l5 5 5-5' fill='none' stroke='%238E9593' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+    background-position: right 0.7rem center;
+    background-size: 0.7rem 0.47rem;
+    background-repeat: no-repeat;
+  }
+  select:hover { border-color: rgba(var(--muted-rgb),0.6); }
+  .deploy-row select, .deploy-row input, .deploy-row button { height: 2.2rem; box-sizing: border-box; }
+  .deploy-row select, .deploy-row input { padding-top: 0; padding-bottom: 0; }
+  select:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 0; border-color: var(--accent); }
+  input.invalid { border-color: var(--danger); outline-color: var(--danger); }
+  #deployFile { flex: 1 1 220px; }
+  #deployStackName { flex: 0 1 160px; }
+
+  .empty { color: var(--muted); font-size: 0.85rem; padding: 0.6rem 0.2rem; }
+
+  /* ---------- toasts ---------- */
+  #toasts {
+    position: fixed; bottom: 3.2rem; right: 1rem; z-index: 40;
+    width: min(380px, calc(100vw - 2rem)); display: flex; flex-direction: column-reverse; gap: 0.5rem; pointer-events: none;
+  }
+  .toast {
+    pointer-events: auto; display: flex; gap: 0.6rem; align-items: flex-start;
+    background: var(--panel); border: 1px solid var(--border); border-left: 4px solid var(--muted);
+    border-radius: 10px; padding: 0.65rem 0.6rem 0.65rem 0.8rem; box-shadow: 0 12px 30px -12px var(--shadow);
+    font-size: 0.84rem; animation: toast-in 0.18s ease-out;
+  }
+  .toast.ok { border-left-color: var(--ok); }
+  .toast.fail { border-left-color: var(--danger); }
+  .toast.pending { border-left-color: var(--warn); }
+  .toast-body { flex: 1; min-width: 0; }
+  .toast-title { font-weight: 600; display: flex; align-items: center; gap: 0.45rem; }
+  .toast.fail .toast-title { color: var(--danger-text); }
+  .toast-detail {
+    margin: 0.35rem 0 0; max-height: 8rem; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.75rem; color: var(--muted);
+  }
+  .toast-x { border: none; background: none; padding: 0.1rem 0.35rem; font-size: 1rem; color: var(--muted); }
+  .toast-x:hover { background: var(--hover); }
+  @keyframes toast-in { from { opacity: 0; transform: translateY(-6px); } }
+
+  /* ---------- activity drawer ---------- */
+  #drawer {
+    position: fixed; right: 1rem; bottom: 0; z-index: 30;
+    width: min(600px, calc(100vw - 2rem));
+    background: var(--panel); border: 1px solid var(--border); border-bottom: none;
+    border-radius: 10px 10px 0 0; box-shadow: 0 -8px 24px -14px var(--shadow);
+  }
+  #drawer > summary {
+    list-style: none; cursor: pointer; user-select: none;
+    display: flex; align-items: center; gap: 0.5rem; padding: 0.55rem 0.9rem;
+    font-size: 0.82rem; font-weight: 600;
+  }
+  #drawer > summary::-webkit-details-marker { display: none; }
+  #drawer > summary .chevron { transform: rotate(-90deg); }
+  #drawer[open] > summary .chevron { transform: rotate(90deg); }
+  #drawer .last { color: var(--muted); font-weight: 400; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; min-width: 0; }
+  .badge {
+    background: var(--danger); color: var(--on-solid); border-radius: 999px; font-size: 0.7rem; font-weight: 700;
+    padding: 0.05rem 0.45rem; font-variant-numeric: tabular-nums;
+  }
+  .badge[hidden] { display: none; }
+  #logList {
+    max-height: 40vh; overflow-y: auto; border-top: 1px solid var(--border); padding: 0.5rem 0.9rem 0.8rem;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.78rem;
+  }
+  .log-row { display: flex; gap: 0.6rem; padding: 0.2rem 0; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--muted); }
+  .log-row time { flex-shrink: 0; opacity: 0.8; }
+  .log-row.ok { color: var(--text); }
+  .log-row.fail { color: var(--danger-text); }
+
+  /* ---------- dialog ---------- */
+  dialog {
+    border: 1px solid var(--border); border-radius: var(--radius); padding: 0;
+    background: var(--panel); color: var(--text); width: min(480px, calc(100vw - 2rem));
+    box-shadow: 0 24px 60px -20px rgba(0,0,0,0.5);
+  }
+  dialog::backdrop { background: rgba(20,24,23,0.45); }
+  dialog form { padding: 1.3rem 1.4rem 1.1rem; }
+  dialog h3 { margin: 0 0 0.7rem; font-size: 1.05rem; }
+  #dlgBody { font-size: 0.88rem; line-height: 1.5; }
+  #dlgBody p { margin: 0 0 0.7rem; }
+  #dlgBody ul { margin: 0 0 0.8rem; padding-left: 1.2rem; max-height: 9rem; overflow: auto; color: var(--muted); font-size: 0.82rem; }
+  #dlgBody .note { color: var(--warn-text); font-size: 0.82rem; }
+  #dlgBody ul.upg-list { list-style: none; padding: 0; max-height: 50vh; color: var(--text); }
+  .upg-list li { padding: 0.35rem 0; border-bottom: 1px solid var(--border); }
+  .upg-list li:last-child { border-bottom: 0; }
+  .upg-list label { display: flex; gap: 0.5rem; align-items: baseline; cursor: pointer; }
+  .upg-list li.muted { color: var(--muted); }
+  .upg-list .u-name { font-weight: 600; }
+  .upg-list .u-meta { display: block; color: var(--muted); font-size: 0.78rem; overflow-wrap: anywhere; }
+  .upg-list .u-st { margin-left: auto; white-space: nowrap; font-size: 0.78rem; font-weight: 600; }
+  .u-st.upd { color: var(--accent-text); } .u-st.ok { color: var(--ok-text); } .u-st.err { color: var(--danger-text); } .u-st.db { color: var(--warn-text); }
+  .field { display: flex; flex-direction: column; gap: 0.35rem; font-size: 0.84rem; margin-bottom: 0.7rem; }
+  .field select, .field input { width: 100%; }
+  .dlg-actions { display: flex; justify-content: flex-end; gap: 0.5rem; margin-top: 1rem; }
+  .dlg-actions button { padding: 0.45rem 0.9rem; font-size: 0.85rem; }
+
+  /* ========== RSS design (data-palette="rss") ==========
+     The rss / certs app shell: sidebar, topbar, summary strip, RSS cards and
+     rows, Inter (dark) / DM Sans (light). Everything below only applies with
+     data-palette="rss", so the other designs are untouched. The fonts get
+     their own family names so a machine without Segoe UI / SF does not pick
+     them up in the other designs. Design: homelab-skills
+     Documentation/Development/2026-12-05-stackctl-rss-design.md */
+  @font-face { font-family: "RSS Inter"; font-style: normal; font-weight: 400 700; font-display: swap;
+    src: url("{{ url_for('static', filename='fonts/inter-latin-ext.woff2') }}") format("woff2"); unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF; }
+  @font-face { font-family: "RSS Inter"; font-style: normal; font-weight: 400 700; font-display: swap;
+    src: url("{{ url_for('static', filename='fonts/inter-latin.woff2') }}") format("woff2"); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+  @font-face { font-family: "RSS DM Sans"; font-style: normal; font-weight: 400 700; font-display: swap;
+    src: url("{{ url_for('static', filename='fonts/dmsans-latin-ext.woff2') }}") format("woff2"); unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF; }
+  @font-face { font-family: "RSS DM Sans"; font-style: normal; font-weight: 400 700; font-display: swap;
+    src: url("{{ url_for('static', filename='fonts/dmsans-latin.woff2') }}") format("woff2"); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+
+  .r-side, .r-top, .r-strip, .r-scrim, .r-colhead { display: none; }
+
+  :root[data-palette="rss"] body {
+    padding: 0; display: grid; grid-template-columns: 248px minmax(0, 1fr);
+    font: 14.5px/1.5 var(--r-font); -webkit-font-smoothing: antialiased;
+  }
+  :root[data-palette="rss"] header.top, :root[data-palette="rss"] .deploy-box { display: none; }
+  :root[data-palette="rss"] .r-main { min-width: 0; }
+  :root[data-palette="rss"] main { padding: 18px 22px 96px; }
+  :root[data-palette="rss"] button { border-radius: 7px; font-weight: 600; }
+
+  /* sidebar */
+  :root[data-palette="rss"] .r-side {
+    position: sticky; top: 0; height: 100vh; display: flex; flex-direction: column;
+    background: var(--r-side-bg); border-right: 1px solid var(--border); overflow: hidden; z-index: 30;
+  }
+  .r-brand { display: flex; align-items: center; gap: 10px; padding: 16px 16px 12px; font-weight: 700; line-height: 1.15; white-space: nowrap; }
+  .r-brand small { display: block; font-size: 11.5px; color: var(--muted); font-weight: 500; }
+  .r-logo { flex: none; display: grid; place-items: center; width: 32px; height: 32px; border-radius: 9px;
+            background: var(--accent); color: #fff; font-size: 11px; font-weight: 800; letter-spacing: -0.02em; }
+  .r-actions { display: flex; padding: 4px 14px 12px; }
+  .r-actions button { flex: 1; justify-content: center; padding: 7px 13px; font-size: 13.5px; }
+  .r-nav { flex: 1; overflow-y: auto; padding: 4px 10px 12px; scrollbar-width: thin; }
+  .r-group + .r-group { margin-top: 14px; }
+  .r-label { padding: 0 10px 5px; font-size: 10.5px; font-weight: 700; letter-spacing: 0.09em; text-transform: uppercase; color: var(--muted); opacity: 0.85; }
+  .r-nav a, .r-nav button {
+    display: flex; width: 100%; align-items: center; gap: 10px; padding: 6px 10px; margin: 1px 0; border-radius: 7px;
+    color: var(--text); opacity: 0.82; font: inherit; font-size: 13.5px; font-weight: 500; line-height: 1.5; text-decoration: none;
+    background: none; border: 0; white-space: nowrap; cursor: pointer; text-align: left;
+  }
+  .r-nav a:hover, .r-nav button:hover { background: var(--r-side-hover); border: 0; opacity: 1; }
+  .r-nav a.on { background: var(--r-side-on-bg); color: var(--r-side-on-ink); opacity: 1; font-weight: 600; }
+  :root[data-mode="light"] .r-nav a.on { box-shadow: 0 1px 2px rgba(60,40,30,0.08), 0 0 0 1px var(--border); }
+  .r-nav svg { flex: none; width: 17px; height: 17px; stroke: currentColor; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; opacity: 0.85; }
+  .r-nav .t { flex: 1; overflow: hidden; text-overflow: ellipsis; }
+  .r-nav .cl-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; margin: 0 4.5px; }
+  .r-nav .cl-dot.internal { background: var(--internal); }
+  .r-nav .cl-dot.dmz { background: var(--dmz); }
+  .r-nav b { flex: none; min-width: 19px; padding: 0 6px; border-radius: 10px; text-align: center; line-height: 18px;
+             font-size: 10.5px; font-weight: 700; background: var(--danger); color: #fff; }
+  .r-nav b[hidden] { display: none; }
+  .r-foot { border-top: 1px solid var(--border); padding: 10px; }
+  .r-foot-ctl { display: flex; flex-direction: column; gap: 6px; margin-bottom: 6px; }
+  .r-status { display: flex; align-items: center; gap: 8px; padding: 3px 10px; font-size: 11.5px; color: var(--muted); white-space: nowrap; overflow: hidden; }
+  .r-status span { overflow: hidden; text-overflow: ellipsis; }
+  .r-status .r-dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--ok); }
+  .r-status.failing { color: var(--warn-text); }
+  .r-status.failing .r-dot { background: var(--warn); }
+  /* the design menu and theme switch, moved here from the header by placeControls() */
+  :root[data-palette="rss"] .r-foot .palette-menu > summary {
+    display: flex; width: 100%; border: 0; background: none; padding: 6px 10px; font-size: 13.5px; color: var(--text); opacity: 0.85;
+  }
+  :root[data-palette="rss"] .r-foot .palette-menu > summary::before { content: "Design"; margin-right: auto; }
+  :root[data-palette="rss"] .r-foot .palette-menu > summary:hover { background: var(--r-side-hover); opacity: 1; }
+  :root[data-palette="rss"] .r-foot .palette-menu .menu-pop { top: auto; bottom: calc(100% + 4px); left: 0; right: 0; min-width: 0; }
+  :root[data-palette="rss"] .r-foot .theme-switch { display: flex; margin: 0 10px; background: none; border-radius: 7px; }
+  :root[data-palette="rss"] .r-foot .theme-switch button { flex: 1; justify-content: center; border-radius: 5px; }
+  :root[data-palette="rss"] .r-foot .theme-switch button[aria-pressed="true"] { background: var(--r-side-hover); box-shadow: none; }
+
+  /* topbar */
+  :root[data-palette="rss"] .r-top {
+    position: sticky; top: 0; z-index: 20; display: flex; align-items: center; gap: 12px; padding: 12px 22px;
+    background: color-mix(in srgb, var(--bg) 88%, transparent); backdrop-filter: blur(10px); border-bottom: 1px solid var(--border);
+  }
+  .r-crumbs { font-size: 13px; color: var(--muted); white-space: nowrap; }
+  .r-crumbs b { color: var(--text); font-weight: 600; }
+  .r-tools { margin-left: auto; display: flex; align-items: center; gap: 12px; }
+  :root[data-palette="rss"] .search input { width: 280px; max-width: 40vw; border-radius: 7px; }
+  .r-menu { display: none; place-items: center; width: 34px; height: 34px; padding: 0; border: 0; background: none; color: var(--muted); font-size: 20px; }
+
+  /* summary strip (the RSS "pulse" strip) */
+  :root[data-palette="rss"] .r-strip {
+    display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); margin-bottom: 14px;
+    background: var(--panel); border: 1px solid var(--border); border-radius: 10px; box-shadow: var(--r-box); overflow: hidden;
+  }
+  .r-strip > * { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; padding: 11px 18px; min-width: 0;
+                 border-left: 1px solid var(--border); color: var(--text); text-decoration: none; }
+  .r-strip > :first-child { border-left: 0; }
+  .r-strip > a:hover { background: var(--panel-2); }
+  .r-strip > a.on { box-shadow: inset 0 -2px var(--accent); }
+  .r-strip .label { font-size: 12.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .r-strip .value { font-size: 16px; font-weight: 650; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .r-strip .value small { margin-left: 4px; font-size: 12px; font-weight: 500; color: var(--muted); }
+  .r-strip .is-due .value { color: var(--danger-text); }
+  .r-strip .is-warn .value { color: var(--warn-text); }
+
+  /* clusters: one per row up to 1730px (13" laptops), side by side on wider screens */
+  :root[data-palette="rss"] #clusters { grid-template-columns: minmax(0, 1fr); gap: 14px; margin-bottom: 14px; }
+  @media (min-width: 1730px) { :root[data-palette="rss"][data-view="all"] #clusters { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  :root[data-palette="rss"][data-view="internal"] .cluster:not(.internal),
+  :root[data-palette="rss"][data-view="dmz"] .cluster:not(.dmz) { display: none; }
+  :root[data-palette="rss"] .cluster, :root[data-palette="rss"] .cluster.internal, :root[data-palette="rss"] .cluster.dmz {
+    background: var(--panel); border-radius: 10px; padding: 12px 12px 14px; box-shadow: var(--r-box);
+  }
+  :root[data-palette="rss"] .cluster::before { display: none; }
+  :root[data-palette="rss"] .cluster-head { margin: 0 2px 10px; }
+  :root[data-palette="rss"] .cluster-head h2 { font-size: 16px; }
+  :root[data-palette="rss"] .stale-banner, :root[data-palette="rss"] .cluster-error { border-radius: 10px; font-size: 13px; }
+
+  /* nodes */
+  :root[data-palette="rss"] .node-strip { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 6px; margin-bottom: 10px; }
+  @media (min-width: 1730px) {
+    :root[data-palette="rss"][data-view="all"] .node-strip { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); }
+    :root[data-palette="rss"][data-view="all"] .node-foot { display: none; }
+  }
+  :root[data-palette="rss"] .node-card { background: var(--panel-2); border-color: transparent; border-radius: 7px; padding: 7px 10px 8px; }
+  :root[data-palette="rss"] .node-card.down { border-color: rgba(var(--danger-rgb),0.45); }
+  :root[data-palette="rss"] .node-name { font-size: 12.5px; font-weight: 600; }
+  :root[data-palette="rss"] .h-pre { display: none; }
+  :root[data-palette="rss"] .node-tag.lead { margin-left: auto; border: 0; padding: 0; font-size: 0; }
+  :root[data-palette="rss"] .node-tag.lead::after { content: "\2605"; font-size: 11px; color: var(--muted); }
+  :root[data-palette="rss"] .meter { grid-template-columns: 1.9rem 1fr 2.8rem; margin-top: 4px; font-size: 11px; }
+  :root[data-palette="rss"] .m-bar { height: 5px; background: color-mix(in srgb, var(--muted) 18%, transparent); }
+  :root[data-palette="rss"] .node-foot { margin-top: 5px; font-size: 11.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+  /* stacks: the stack cards laid out as one RSS table per cluster */
+  :root[data-palette="rss"] .stack-list { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
+  :root[data-palette="rss"] .r-colhead, :root[data-palette="rss"] .stack-head {
+    --cw-cpu: 4.6rem; --cw-mem: 6rem; --cw-act: 13.5rem;
+    display: grid; grid-template-columns: minmax(0, 1fr) var(--cw-cpu) var(--cw-mem) var(--cw-act); gap: 10px; align-items: center;
+  }
+  @container (max-width: 759px) {
+    :root[data-palette="rss"] .r-colhead, :root[data-palette="rss"] .stack-head { --cw-cpu: 4rem; --cw-mem: 5.2rem; --cw-act: 7.4rem; }
+    :root[data-palette="rss"] .stack-actions .lbl { display: none; }
+  }
+  :root[data-palette="rss"] .r-colhead {
+    padding: 8px 12px; background: var(--r-head); border-bottom: 1px solid var(--border);
+    font-size: 11px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: 0.06em;
+  }
+  :root[data-palette="rss"] .r-colhead span:last-child { text-align: right; }
+  :root[data-palette="rss"] .stack-usage { display: contents; }
+  :root[data-palette="rss"] .stack-toggle { grid-column: 1; }
+  :root[data-palette="rss"] .u-chip.cpu { grid-column: 2; }
+  :root[data-palette="rss"] .u-chip.mem { grid-column: 3; }
+  :root[data-palette="rss"] .stack-actions { grid-column: 4; justify-content: flex-end; }
+  :root[data-palette="rss"] .stack-card,
+  :root[data-palette="rss"] .stack-card.st-transitioning,
+  :root[data-palette="rss"] .stack-card.st-partial { margin: 0; border: 0; border-bottom: 1px solid var(--border); border-radius: 0; background: transparent; }
+  :root[data-palette="rss"] .stack-card:last-child { border-bottom: 0; }
+  :root[data-palette="rss"] .stack-head { padding: 7px 12px 7px 8px; border-radius: 0; }
+  :root[data-palette="rss"] .stack-head:hover { background: color-mix(in srgb, var(--panel-2) 55%, transparent); }
+  :root[data-palette="rss"] .stack-card.expanded .stack-head { border-radius: 0; border-bottom: 0; }
+  :root[data-palette="rss"] .stack-card.st-transitioning .stack-head { box-shadow: inset 3px 0 var(--danger); }
+  :root[data-palette="rss"] .stack-card.st-partial .stack-head { box-shadow: inset 3px 0 var(--warn); }
+  :root[data-palette="rss"] .stack-name { font-size: 14px; font-weight: 600; }
+  :root[data-palette="rss"] .pill { padding: 1px 8px; font-size: 11.5px; line-height: 1.65; }
+  :root[data-palette="rss"] .pill .dotsm { display: none; }
+  :root[data-palette="rss"] .pill.down { background: var(--panel-2); color: var(--muted); }
+  :root[data-palette="rss"] .st-transitioning .pill.mid { background: rgba(var(--danger-rgb),0.16); color: var(--danger-text); }
+  :root[data-palette="rss"] .u-chip, :root[data-palette="rss"] .u-chip.cpu, :root[data-palette="rss"] .u-chip.mem {
+    width: auto; padding: 0 0 6px; background: none; border: 0; border-radius: 0; font-size: 12.5px; line-height: 1.4;
+  }
+  :root[data-palette="rss"] .u-chip .u-k { display: none; }
+  :root[data-palette="rss"] .u-chip .u-v { margin-left: 0; font-weight: 500; }
+  :root[data-palette="rss"] .u-chip::before { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 4px; border-radius: 2px; background: var(--panel-2); }
+  :root[data-palette="rss"] .u-chip .u-bar { z-index: 1; height: 4px; border-radius: 2px; background: var(--muted); opacity: 0.7; }
+  :root[data-palette="rss"] .u-chip.mem .u-bar { opacity: 0.5; }
+  :root[data-palette="rss"] .u-chip.warm .u-bar { background: var(--warn); opacity: 1; }
+  :root[data-palette="rss"] .stack-actions button { padding: 4px 10px; font-size: 12.5px; }
+  /* service table inside an expanded stack: an RSS table.list.compact */
+  :root[data-palette="rss"] .stack-body { padding: 2px 10px 10px 26px; background: color-mix(in srgb, var(--panel-2) 40%, var(--panel)); border-top: 1px solid var(--border); }
+  :root[data-palette="rss"] .stack-body table { margin-top: 8px; border: 1px solid var(--border); border-radius: 10px; border-collapse: separate; border-spacing: 0; overflow: hidden; background: var(--panel); }
+  :root[data-palette="rss"] .stack-body th { padding: 7px 10px; font-size: 11px; font-weight: 700; letter-spacing: 0.06em; background: var(--r-head); border-bottom: 1px solid var(--border); }
+  :root[data-palette="rss"] .stack-body td { padding: 7px 10px; font-size: 13px; }
+  :root[data-palette="rss"] .stack-body tbody tr { border-top: 0; }
+  :root[data-palette="rss"] .stack-body tbody tr + tr td { border-top: 1px solid var(--border); }
+  :root[data-palette="rss"] .svc-actions button { padding: 3px 8px; font-size: 12px; }
+  /* the service table sits indented inside the list, so it runs out of room sooner than the list itself */
+  @container (max-width: 899px) { :root[data-palette="rss"] .svc-actions .lbl { display: none; } }
+  @container (max-width: 999px) { :root[data-palette="rss"] .col-image { display: none; } }  /* the image is also in each service's ··· menu */
+  /* errors on first load: full width, no double frame */
+  :root[data-palette="rss"] .node-strip > .cluster-error, :root[data-palette="rss"] .node-strip > .empty { grid-column: 1 / -1; margin: 0; }
+  :root[data-palette="rss"] .stack-list > .cluster-error { margin: 0; border: 0; border-radius: 0; }
+  :root[data-palette="rss"] .stack-list > .empty { padding: 0.8rem 1rem; }
+
+  /* feedback, menus, dialogs */
+  :root[data-palette="rss"] #toasts { top: 64px; bottom: auto; flex-direction: column; }
+  :root[data-palette="rss"] .toast, :root[data-palette="rss"] .menu-pop, :root[data-palette="rss"] #drawer { border-radius: 10px; }
+  :root[data-palette="rss"] #drawer { border-radius: 10px 10px 0 0; }
+  .r-dlg { padding: 1.3rem 1.4rem 1.1rem; }
+  .r-dlg h3 { margin: 0 0 0.3rem; font-size: 1.05rem; }
+  .r-dlg .hint { margin: 0 0 0.9rem; color: var(--muted); font-size: 0.82rem; }
+  /* one grid for the moved deploy row and the Close button: fields full width, then Close | Deploy */
+  #deployDlg .r-dlg { display: grid; grid-template-columns: 1fr auto auto; gap: 0.6rem; align-items: center; }
+  #deployDlg .r-dlg > h3, #deployDlg .r-dlg > .hint { grid-column: 1 / -1; margin-bottom: 0; }
+  #deployDlg #deployDlgBody, #deployDlg .deploy-row, #deployDlg .dlg-actions { display: contents; }
+  #deployDlg .deploy-row > select, #deployDlg .deploy-row > input { grid-column: 1 / -1; width: 100%; height: 2.2rem; }
+  #deployDlg .dlg-actions > button { grid-column: 2; grid-row: 6; margin-top: 0.4rem; }
+  #deployDlg .deploy-row > button { grid-column: 3; grid-row: 6; margin-top: 0.4rem; }
+
+  /* small screens: the sidebar becomes a drawer, as in rss */
+  @media (max-width: 900px) {
+    :root[data-palette="rss"] body { grid-template-columns: minmax(0, 1fr); }
+    :root[data-palette="rss"] .r-side { position: fixed; left: 0; top: 0; width: 264px; transform: translateX(-100%); transition: transform 0.2s ease; box-shadow: 0 0 40px rgba(0,0,0,0.4); z-index: 35; }
+    :root[data-palette="rss"] body.r-nav-open .r-side { transform: none; }
+    :root[data-palette="rss"] body.r-nav-open .r-scrim { display: block; position: fixed; inset: 0; z-index: 25; background: rgba(0,0,0,0.4); }
+    :root[data-palette="rss"] .r-menu { display: grid; }
+    :root[data-palette="rss"] .r-top { padding: 8px 14px; flex-wrap: wrap; }
+    :root[data-palette="rss"] main { padding: 14px 12px 96px; }
+    :root[data-palette="rss"] .r-strip { grid-auto-flow: row; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    :root[data-palette="rss"] .r-strip > :nth-child(odd) { border-left: 0; }
+    :root[data-palette="rss"] .r-strip > :nth-child(n+3) { border-top: 1px solid var(--border); }
+  }
+
+  /* phones: topbar in two rows, strip label over value, each stack row on two lines */
+  @media (max-width: 600px) {
+    :root[data-palette="rss"] .r-top { gap: 6px 10px; padding: 6px 10px 8px; }
+    :root[data-palette="rss"] .r-tools { order: 3; width: 100%; margin-left: 0; gap: 10px; }
+    :root[data-palette="rss"] .r-tools .search { flex: 1 1 auto; min-width: 0; order: 2; }
+    :root[data-palette="rss"] .r-tools .search input { width: 100%; max-width: none; }
+    :root[data-palette="rss"] .r-tools .toggle { order: 1; white-space: nowrap; font-size: 13px; }
+    :root[data-palette="rss"] main { padding: 10px 8px 96px; }
+    :root[data-palette="rss"] .r-strip { margin-bottom: 10px; }
+    :root[data-palette="rss"] .r-strip > * { flex-direction: column; align-items: flex-start; gap: 1px; padding: 8px 12px; }
+    :root[data-palette="rss"] .r-strip .value { white-space: normal; line-height: 1.3; }
+    :root[data-palette="rss"] .cluster, :root[data-palette="rss"] .cluster.internal, :root[data-palette="rss"] .cluster.dmz { padding: 10px 8px 10px; }
+    :root[data-palette="rss"] .node-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
+  @container (max-width: 560px) {
+    :root[data-palette="rss"] .r-colhead { display: none; }
+    :root[data-palette="rss"] .stack-head {
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; grid-template-areas: "t t a" "c m a";
+      gap: 2px 10px; padding: 8px 10px 9px 6px;
+    }
+    :root[data-palette="rss"] .stack-toggle { grid-area: t; flex-wrap: wrap; gap: 2px 8px; padding: 2px 4px; }
+    :root[data-palette="rss"] .stack-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    :root[data-palette="rss"] .u-chip.cpu { grid-area: c; margin-left: 18px; }
+    :root[data-palette="rss"] .u-chip.mem { grid-area: m; }
+    :root[data-palette="rss"] .u-chip .u-k { display: inline; margin-right: 4px; }
+    :root[data-palette="rss"] .stack-actions { grid-area: a; }
+    :root[data-palette="rss"] .stack-actions button { padding: 4px 8px; }
+    :root[data-palette="rss"] .stack-body { padding: 0 6px 8px; }
+    :root[data-palette="rss"] .svc-actions button { padding: 3px 6px; }
+    :root[data-palette="rss"] .svc-actions button + button { margin-left: 2px; }
+    :root[data-palette="rss"] .stack-body th, :root[data-palette="rss"] .stack-body td { padding: 6px 6px; }
+    :root[data-palette="rss"] .stack-body th:first-child, :root[data-palette="rss"] .stack-body td:first-child { padding-left: 9px; }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation: none !important; transition: none !important; }
+    .spin { border-right-color: currentColor; opacity: 0.6; }
+  }
+</style>
+</head>
+<body>
+<aside class="r-side" id="rSide" aria-label="Sidebar">
+  <div class="r-brand"><span class="r-logo" aria-hidden="true">SC</span><span>stackCTL<small>Docker Swarm</small></span></div>
+  <div class="r-actions"><button type="button" class="solid-primary" data-r="deploy">+ Deploy stack</button></div>
+  <nav class="r-nav" aria-label="Clusters">
+    <div class="r-group"><a href="#" data-view="all"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7.5" height="7.5" rx="1.5"/><rect x="13.5" y="3" width="7.5" height="7.5" rx="1.5"/><rect x="3" y="13.5" width="7.5" height="7.5" rx="1.5"/><rect x="13.5" y="13.5" width="7.5" height="7.5" rx="1.5"/></svg><span class="t">All clusters</span><b id="rnb-all" hidden></b></a></div>
+    <div class="r-group"><div class="r-label">Clusters</div><div id="rClusterNav"></div></div>
+    <div class="r-group"><div class="r-label">Tools</div>
+      <button type="button" data-r="activity"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg><span class="t">Activity</span><b id="rnb-act" hidden></b></button>
+      <button type="button" data-r="deploy"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3"/><path d="m7 8 5-5 5 5"/><path d="M4 21h16"/></svg><span class="t">Deploy</span></button>
+    </div>
+  </nav>
+  <div class="r-foot"><div class="r-foot-ctl" id="rFootCtl"></div><div id="rStatus"></div></div>
+</aside>
+<div class="r-scrim" data-r="close"></div>
+<div class="r-main">
+<header class="r-top">
+  <button type="button" class="r-menu" data-r="menu" aria-label="Menu" aria-controls="rSide">&#9776;</button>
+  <div class="r-crumbs" id="rCrumbs"></div>
+  <div class="r-tools" id="rTools"></div>
+</header>
+<header class="top">
+  <div class="brand">
+    <h1>stackCTL</h1>
+    <div class="sub">Internal Docker management system</div>
+  </div>
+  <div class="tools" id="topTools">
+    <label class="search" id="ctlSearch">
+      <span class="sr">Filter stacks, services and images</span>
+      <input type="search" id="filter" placeholder="Filter stacks, services, images" autocomplete="off" spellcheck="false">
+      <kbd aria-hidden="true">/</kbd>
+    </label>
+    <label class="toggle" id="ctlProblems" title="Show only stacks that are transitioning or partially running">
+      <input type="checkbox" id="problemsOnly"> Needs attention
+    </label>
+    <details class="menu palette-menu" data-menu="palette" id="ctlPalette">
+      <summary title="Colour scheme" aria-label="Colour scheme">
+        <span class="sw" aria-hidden="true"><i style="background:var(--internal)"></i><i style="background:var(--dmz)"></i><i style="background:var(--ok)"></i></span>
+        <span id="paletteName">Classic</span><span class="caret" aria-hidden="true">&#9662;</span>
+      </summary>
+      <div class="menu-pop" role="menu" aria-label="Colour scheme">
+        <button type="button" role="menuitemradio" data-palette-choice="slate" data-label="Slate">
+          <span class="sw" aria-hidden="true"><i style="background:#2F6FD0"></i><i style="background:#7A52C7"></i><i style="background:#1F8A4C"></i></span>
+          <span class="pal-text"><b>Slate + signal</b><small>Blue internal, violet DMZ</small></span>
+        </button>
+        <button type="button" role="menuitemradio" data-palette-choice="classic" data-label="Classic">
+          <span class="sw" aria-hidden="true"><i style="background:#4F8058"></i><i style="background:#B4694B"></i><i style="background:#B8862E"></i></span>
+          <span class="pal-text"><b>Classic</b><small>The original green and terracotta</small></span>
+        </button>
+        <button type="button" role="menuitemradio" data-palette-choice="sage" data-label="Sage">
+          <span class="sw" aria-hidden="true"><i style="background:#3F7A4D"></i><i style="background:#8A4F7D"></i><i style="background:#A8741A"></i></span>
+          <span class="pal-text"><b>Refined sage</b><small>Sage internal, plum DMZ</small></span>
+        </button>
+        <button type="button" role="menuitemradio" data-palette-choice="graphite" data-label="Graphite">
+          <span class="sw" aria-hidden="true"><i style="background:#2BB3A3"></i><i style="background:#F08A4B"></i><i style="background:#5CC98A"></i></span>
+          <span class="pal-text"><b>Graphite + teal</b><small>Teal internal, orange DMZ</small></span>
+        </button>
+        <button type="button" role="menuitemradio" data-palette-choice="rss" data-label="RSS">
+          <span class="sw" aria-hidden="true"><i style="background:#e03b3f"></i><i style="background:#8aa0c8"></i><i style="background:#d0896a"></i></span>
+          <span class="pal-text"><b>RSS</b><small>Sidebar layout of the rss and certs apps</small></span>
+        </button>
+      </div>
+    </details>
+    <div class="theme-switch" id="ctlTheme" role="group" aria-label="Light or dark">
+      <button type="button" data-theme-choice="system" title="Follow system theme" aria-label="System theme">&#9680;</button>
+      <button type="button" data-theme-choice="light" title="Light theme" aria-label="Light theme">&#9728;&#xFE0E;</button>
+      <button type="button" data-theme-choice="dark" title="Dark theme" aria-label="Dark theme">&#9790;</button>
+    </div>
+  </div>
+</header>
+
+<main>
+  <div class="r-strip" id="rStrip" aria-label="Summary"></div>
+  <div id="clusters"></div>
+
+  <section class="deploy-box" id="deployBox" aria-labelledby="deployTitle">
+    <div class="title" id="deployTitle">Deploy a new stack</div>
+    <div class="hint">To update an existing stack, use <b>&middot;&middot;&middot; &rarr; Redeploy</b> on its card.</div>
+    <div class="deploy-row" id="deployRow">
+      <label class="sr" for="deployCluster">Cluster</label>
+      <select id="deployCluster">
+        {%- for key, c in clusters.items() %}
+        <option value="{{ key }}">{{ c.label }}</option>
+        {%- endfor %}
+      </select>
+      <label class="sr" for="deployFile">Compose file</label>
+      <select id="deployFile"></select>
+      <label class="sr" for="deployStackName">Stack name</label>
+      <input type="text" id="deployStackName" placeholder="stack name" autocomplete="off" spellcheck="false">
+      <button type="button" class="primary" id="deployBtn"><span class="ico" aria-hidden="true">&#8679;</span><span class="lbl">Deploy</span></button>
+    </div>
+  </section>
+</main>
+</div>
+
+<div id="toasts" aria-live="polite"></div>
+<div id="svcPop" class="menu-pop svc-pop" role="menu" hidden></div>
+
+<details id="drawer">
+  <summary>
+    <span class="chevron" aria-hidden="true">&#9656;</span>
+    Activity
+    <span class="badge" id="failBadge" hidden></span>
+    <span class="last" id="logLast">no actions yet</span>
+  </summary>
+  <div id="logList"></div>
+</details>
+
+<dialog id="dlg" aria-labelledby="dlgTitle">
+  <form id="dlgForm">
+    <h3 id="dlgTitle"></h3>
+    <div id="dlgBody"></div>
+    <div class="dlg-actions">
+      <button type="button" id="dlgCancel">Cancel</button>
+      <button type="submit" id="dlgOk">OK</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="deployDlg" aria-labelledby="deployDlgTitle">
+  <div class="r-dlg">
+    <h3 id="deployDlgTitle">Deploy a new stack</h3>
+    <p class="hint">To update an existing stack, use <b>&middot;&middot;&middot; &rarr; Redeploy</b> on its row.</p>
+    <div id="deployDlgBody"></div>
+    <div class="dlg-actions"><button type="button" data-r="deploy-close">Close</button></div>
+  </div>
+</dialog>
+
+<script>
+const LABELS = {
+{%- for key, c in clusters.items() %}
+  {{ key|tojson }}: {{ c.label|tojson }},
+{%- endfor %}
+};
+const CLUSTERS = Object.keys(LABELS);
+const SHORT = { internal: 'Internal', dmz: 'DMZ' };   // sidebar / breadcrumb names in the RSS design
+const isRss = () => document.documentElement.dataset.palette === 'rss';
+// Idle polling is slow to keep server load down; while an action is running or
+// any service is converging, poll fast so the change shows up promptly.
+const POLL_MS = 20000;
+const POLL_FAST_MS = 5000;
+const NAME_RE = /^[A-Za-z0-9][A-Za-z0-9_.-]*$/;
+const RANK = { transitioning: 0, partial: 1, stopped: 2, empty: 3, running: 4 };
+
+// Last good API data per cluster, plus the current error (if the latest poll
+// failed). Keeping both lets a failed poll show the old data dimmed instead of
+// wiping the view.
+const S = { stacks: {}, nodes: {}, stacksErr: {}, nodesErr: {}, failSince: {}, checkedAt: {}, snap: {},
+            usage: {}, usageErr: {}, usageNodeErr: {} };
+const usageInflight = {};
+const busy = new Map();          // "<cluster>|stack|<name>" or "<cluster>|svc|<name>" -> action
+const lastActionAt = {};         // "<cluster>:<stack>" -> ms; suppresses auto-expand right after an action
+const autoExpanded = new Set();
+let expanded = new Set(load('stackctl.expanded', []));
+let filterQ = '';
+let problemsOnly = !!load('stackctl.problemsOnly', false);
+let openMenu = null;
+const imgInfo = new Map();      // "<cluster>|<service>" -> {loading} | {data}
+let svcPop = null;              // open service menu: {c, name, stack}
+let composeFiles = [];
+let pollTimer = null, polling = false, pollAgain = false;
+let unreadFails = 0;
+
+const $ = id => document.getElementById(id);
+
+// ---------- helpers ----------
+function load(k, d) { try { const v = JSON.parse(localStorage.getItem(k)); return v ?? d; } catch { return d; } }
+function store(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} }
+
+// Everything rendered via innerHTML goes through esc() -- docker error text in
+// particular can contain arbitrary characters.
+function esc(v) {
+  return String(v ?? '').replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
+}
+function domId(key) { return `stack-${key.replace(/[^a-zA-Z0-9]/g, '_')}`; }
+function fmtTime(d) { return d ? d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : ''; }
+function fmtUptime(sec) {
+  const d = Math.floor(sec / 86400), h = Math.floor(sec % 86400 / 3600), m = Math.floor(sec % 3600 / 60);
+  return d > 0 ? `${d}d ${h}h` : h > 0 ? `${h}h ${m}m` : `${m}m`;
+}
+function composeBase(f) { return f.split('/').pop().replace(/\.ya?ml$/i, ''); }
+// Inside a stack card the "<stack>_" prefix is noise; the full name is in the tooltip.
+function shortService(name, stack) { return name.startsWith(`${stack}_`) ? name.slice(stack.length + 1) : name; }
+// "docker-dmz-02" -> "02": the cluster is already clear from the section, so
+// the trailing node number is enough. Full hostname stays in the tooltip.
+function shortNode(h) { const m = /-(\d+)$/.exec(h || ''); return m ? m[1] : h; }
+// "gcr.io/cadvisor/cadvisor:v0.52.1@sha256:..." -> "cadvisor:v0.52.1"
+function shortImage(img) { return String(img || '').split('@')[0].split('/').pop(); }
+
+// Never throws: network failures and non-JSON responses (e.g. a proxy error
+// page) come back as {error, ok:false} so one bad call can't stall polling.
+async function api(path, opts) {
+  try {
+    const res = await fetch(path, opts);
+    const text = await res.text();
+    try { return JSON.parse(text); }
+    catch { return { ok: false, error: `HTTP ${res.status}`, output: `HTTP ${res.status}` }; }
+  } catch (e) {
+    return { ok: false, error: e.message, output: e.message };
+  }
+}
+
+function isUnhealthy(svc) { return svc.Desired > 0 && svc.Running !== svc.Desired; }
+
+function fmtBytes(b) {
+  if (b == null) return '&ndash;';
+  const u = ['B', 'KiB', 'MiB', 'GiB', 'TiB'];
+  let i = 0;
+  while (b >= 1024 && i < u.length - 1) { b /= 1024; i++; }
+  return `${b >= 100 || i === 0 ? Math.round(b) : b.toFixed(1)} ${u[i]}`;
+}
+// CPU is % of one core (as in `docker stats`): 250% = 2.5 cores.
+function fmtCpu(p) { return p == null ? '&ndash;' : `${p >= 100 ? Math.round(p) : p.toFixed(1)}%`; }
+
+function usageCell(c, svc) {
+  const u = (S.usage[c] || {})[svc.Name];
+  if (!u) {
+    const why = S.usageErr[c] ? `Usage unavailable: ${S.usageErr[c]}` : svc.Desired === 0 ? 'Stopped' : S.usage[c] ? 'No running containers reported' : 'Loading';
+    return `<td class="usage" title="${esc(why)}">&ndash;</td>`;
+  }
+  const missing = Object.keys(S.usageNodeErr[c] || {});
+  const title = [`CPU ${u.cpu_pct == null ? 'n/a (needs a second sample)' : u.cpu_pct + '% of one core'}`,
+                 `Memory ${fmtBytes(u.mem_bytes).replace('&ndash;', '-')}`,
+                 `${u.tasks} container${u.tasks === 1 ? '' : 's'}`,
+                 missing.length ? `Missing nodes: ${missing.join(', ')}` : ''].filter(Boolean).join('\n');
+  return `<td class="usage" title="${esc(title)}"><div class="${u.cpu_pct >= 90 ? 'u-hot' : ''}">${fmtCpu(u.cpu_pct)}</div><div class="u-mem">${fmtBytes(u.mem_bytes)}</div></td>`;
+}
+
+// Traefik hostnames (linked) with the container port they hit, then published
+// ports. tcp+udp on the same port pair collapse into one badge.
+function portsHtml(svc) {
+  // One badge per container port Traefik routes to; hostnames go in the
+  // tooltip and the badge links to the first one.
+  const byPort = new Map();
+  for (const r of svc.Routes || []) {
+    const k = r.port ?? 'web';
+    if (!byPort.has(k)) byPort.set(k, []);
+    byPort.get(k).push(r);
+  }
+  const badges = [...byPort].map(([port, rs]) => {
+    const url = `${rs[0].https ? 'https' : 'http'}://${rs[0].host}`;
+    return `<a class="p-pub" href="${esc(url)}" target="_blank" rel="noopener" title="${esc(`Traefik: ${rs.map(r => r.host).join(', ')}`)}">${esc(port)}</a>`;
+  });
+  // Published ports: one badge per external port showing just the number;
+  // container port, protocol(s) and mode go in the tooltip. Host-mode ports
+  // get a dashed border.
+  const byExt = new Map();
+  for (const p of svc.Published || []) {
+    if (!byExt.has(p.published)) byExt.set(p.published, []);
+    byExt.get(p.published).push(p);
+  }
+  const pubs = [...byExt].map(([ext, ps]) => {
+    const host = ps.every(p => p.mode === 'host');
+    const lines = [...new Set(ps.map(p => `${ext} → container ${p.target}/${p.protocol}, ${
+      p.mode === 'host' ? 'host mode (only on nodes running this service)' : 'ingress (every node)'}`))];
+    return `<span class="p-pub${host ? ' host' : ''}" title="${esc(lines.join('\n'))}">${esc(ext)}</span>`;
+  });
+  badges.push(...pubs);
+  return badges.join('');
+}
+
+// Summed usage for one stack, or null if none of its services reported any.
+function stackTotals(c, services) {
+  const all = S.usage[c];
+  if (!all) return null;
+  let cpu = null, mem = 0, any = false;
+  for (const svc of services) {
+    const u = all[svc.Name];
+    if (!u) continue;
+    any = true;
+    mem += u.mem_bytes || 0;
+    if (u.cpu_pct != null) cpu = (cpu || 0) + u.cpu_pct;
+  }
+  return any ? { cpu, mem } : null;
+}
+
+function clusterMemBytes(c) {
+  const nodes = S.nodes[c] || [];
+  const gb = nodes.reduce((a, n) => a + ((n.metrics || {}).mem_total_gb || 0), 0);
+  return gb ? gb * 1024 ** 3 : null;
+}
+
+// t: this stack's totals; max: {cpu, mem} of the heaviest stack in the cluster.
+function stackUsageChips(c, t, max) {
+  if (!t) return '';
+  const w = (v, m) => (v && m ? Math.max(4, Math.round(100 * v / m)) : 0);
+  const cpuW = w(t.cpu, max.cpu), memW = w(t.mem, max.mem);
+  // More than one full core across the stack is worth a second look.
+  const cpuCls = t.cpu == null || t.cpu < 0.5 ? ' idle' : t.cpu >= 100 ? ' warm' : '';
+  const total = clusterMemBytes(c);
+  const memShare = total ? ` (${(100 * t.mem / total).toFixed(1)}% of cluster RAM)` : '';
+  const cpuTitle = t.cpu == null ? 'CPU: waiting for a second sample' : `CPU: ${t.cpu.toFixed(1)}% of one core, summed over all tasks`;
+  return `<span class="stack-usage">
+    <span class="u-chip cpu${cpuCls}" title="${esc(cpuTitle + '. Bar: relative to the busiest stack.')}"><span class="u-k">CPU</span><span class="u-v">${fmtCpu(t.cpu)}</span><span class="u-bar" style="width:${cpuW}%"></span></span>
+    <span class="u-chip mem" title="${esc(`Memory: ${fmtBytes(t.mem)}${memShare}. Bar: relative to the largest stack.`)}"><span class="u-k">MEM</span><span class="u-v">${fmtBytes(t.mem)}</span><span class="u-bar" style="width:${memW}%"></span></span>
+  </span>`;
+}
+
+function aggregateStatus(services) {
+  if (!services || services.length === 0) return { cls: 'down', label: 'empty' };
+  const stopped = services.filter(s => s.Desired === 0).length;
+  if (stopped === services.length) return { cls: 'down', label: 'stopped' };
+  if (services.some(isUnhealthy)) return { cls: 'mid', label: 'transitioning' };
+  // Some services up, some deliberately stopped -- e.g. after a per-service
+  // stop or a half-failed stack start. Both stack buttons stay enabled.
+  if (stopped > 0) return { cls: 'mid', label: 'partial' };
+  return { cls: 'up', label: 'running' };
+}
+
+// Status dot in front of the service name, replacing the old Replicas column.
+// green = all running, amber = partly running / converging, red = wanted but
+// nothing running, grey = deliberately stopped. The running/desired count is
+// shown only when it adds information: more than one replica wanted, or a
+// mismatch. The tooltip always has the full wording.
+function svcStatus(svc) {
+  const { Running: r, Desired: d } = svc;
+  const state = d === 0 ? 'stopped' : r === 0 ? 'down' : r < d ? 'partial' : 'up';
+  const title = d === 0 ? 'Stopped (0 replicas wanted)'
+    : `${r} of ${d} replica${d === 1 ? '' : 's'} running${state === 'down' ? ' (none up)' : state === 'partial' ? ' (converging or failing)' : ''}`;
+  const count = d > 1 || r !== d ? `<span class="svc-reps ${state}">${r}/${d}</span>` : '';
+  return { dot: `<span class="svc-dot ${state}" role="img" aria-label="${esc(title)}" title="${esc(title)}"></span>`, count };
+}
+
+// Stack/service names are validated server-side to [A-Za-z0-9_.-] and escaped
+// here; actions are dispatched from data-* attributes by one delegated handler.
+function button(o) {
+  const attrs = [
+    `type="button"`,
+    `class="${o.cls}${o.loading ? ' loading' : ''}"`,
+    `data-act="${o.act}"`, `data-c="${o.c}"`, `data-name="${esc(o.name)}"`,
+    o.stack ? `data-stack="${esc(o.stack)}"` : '',
+    `data-fid="${o.act}|${o.c}|${esc(o.name)}"`,
+    o.disabled ? 'disabled' : '',
+    o.title ? `title="${esc(o.title)}" aria-label="${esc(o.title)}"` : '',
+  ].filter(Boolean).join(' ');
+  const icon = o.loading ? '<span class="spin" aria-hidden="true"></span>' : `<span class="ico" aria-hidden="true">${o.icon}</span>`;
+  return `<button ${attrs}>${icon}<span class="lbl">${o.label}</span></button>`;
+}
+
+// Re-rendering via innerHTML drops focus; put it back on the same control.
+function keepFocus(fn) {
+  const fid = document.activeElement && document.activeElement.dataset ? document.activeElement.dataset.fid : null;
+  fn();
+  if (!fid) return;
+  const el = document.querySelector(`[data-fid="${CSS.escape(fid)}"]`);
+  if (el && !el.disabled) el.focus({ preventScroll: true });
+}
+
+// ---------- rendering ----------
+function renderAll() { CLUSTERS.forEach(c => { renderHead(c); renderNodes(c); renderStacks(c); }); renderShell(); }
+
+function renderHead(c) {
+  const stacks = S.stacks[c];
+  const counts = $(`counts-${c}`);
+  if (stacks) {
+    const svcs = stacks.flatMap(s => s.services || []);
+    const bad = svcs.filter(isUnhealthy).length;
+    counts.innerHTML = `${stacks.length} stack${stacks.length === 1 ? '' : 's'} &middot; ${svcs.length} service${svcs.length === 1 ? '' : 's'}`
+      + (bad ? ` &middot; <span class="bad">${bad} unhealthy</span>` : '');
+  } else counts.textContent = '';
+
+  const err = S.stacksErr[c] || S.nodesErr[c];
+  const status = $(`status-${c}`);
+  status.classList.toggle('failing', !!err);
+  status.querySelector('.txt').textContent = err
+    ? `failing since ${fmtTime(S.failSince[c])}`
+    : S.checkedAt[c] ? `checked ${fmtTime(S.checkedAt[c])}` : 'connecting…';
+
+  // Banner only when there is old data to fall back on; with no data at all the
+  // section shows the raw error in place instead.
+  const banner = $(`stale-${c}`);
+  const staleParts = [];
+  if (S.stacksErr[c] && S.stacks[c]) staleParts.push(S.stacksErr[c]);
+  if (S.nodesErr[c] && S.nodes[c] && S.nodesErr[c] !== S.stacksErr[c]) staleParts.push(S.nodesErr[c]);
+  if (staleParts.length) {
+    banner.hidden = false;
+    banner.innerHTML = `<b>${esc(LABELS[c])} unreachable since ${esc(fmtTime(S.failSince[c]))}.</b> Showing last known state; actions are paused.<br>${esc(staleParts.join(' / '))}`;
+  } else banner.hidden = true;
+  renderShell();
+}
+
+function meter(label, pct, approx) {
+  const v = pct == null ? null : Math.max(0, Math.min(100, pct));
+  const lvl = v == null ? '' : v >= 90 ? ' crit' : v >= 75 ? ' warn' : '';
+  return `<div class="meter"><span>${label}</span>
+    <span class="m-bar" role="meter" aria-label="${label}" aria-valuemin="0" aria-valuemax="100"${v == null ? '' : ` aria-valuenow="${v}"`}><span class="m-fill${lvl}" style="width:${v ?? 0}%"></span></span>
+    <span class="m-val">${v == null ? '&ndash;' : `${approx}${pct}%`}</span></div>`;
+}
+
+function renderNodes(c) {
+  const box = $(`nodestrip-${c}`);
+  const nodes = S.nodes[c];
+  box.classList.toggle('is-stale', !!(S.nodesErr[c] && nodes));
+  if (!nodes) {
+    box.innerHTML = S.nodesErr[c] ? `<div class="cluster-error">${esc(S.nodesErr[c])}</div>` : '<div class="empty">Loading nodes&hellip;</div>';
+    return;
+  }
+  let html = '';
+  for (const n of nodes) {
+    const m = n.metrics || {};
+    const healthy = n.Status === 'Ready' && n.Availability === 'Active';
+    const isLeader = n.ManagerStatus === 'Leader';
+    // DMZ fallback figures are summed from `docker stats` (containers only), not host-wide.
+    const approx = m.approx ? '~' : '';
+    let body, details = '';
+    if (m.error) {
+      const friendly = /no known IP/i.test(m.error) ? 'no known IP for this node' : 'metrics unreachable';
+      body = `<div class="node-err" title="${esc(m.error)}">${friendly}</div>`;
+    } else {
+      const foot = [];
+      if (m.load1 != null) foot.push(`load <b>${esc(m.load1)}</b>`);
+      if (m.uptime_s != null) foot.push(`up <b>${fmtUptime(m.uptime_s)}</b>`);
+      if (m.mem_total_gb) foot.push(`<b>${esc(m.mem_total_gb)}</b> GB`);
+      if (m.containers != null) foot.push(`ctr <b>${esc(m.containers)}</b>`);
+      details = foot.join(' · ').replace(/<[^>]+>/g, '').replace(/&middot;/g, '·');
+      body = meter('cpu', m.cpu_used_pct, approx) + meter('mem', m.mem_used_pct, approx)
+        + (foot.length ? `<div class="node-foot">${foot.join(' &middot; ')}</div>` : '');
+    }
+    // In the RSS design the details line is hidden in narrow tiles, so it also goes in the tooltip.
+    const tips = [m.approx ? 'Approximate: sum of container usage from docker stats, not host-wide' : '',
+                  isRss() && details ? `${n.Hostname}: ${details}` : ''].filter(Boolean);
+    const title = tips.length ? ` title="${esc(tips.join('. '))}"` : '';
+    const host = /^docker-./.test(n.Hostname) ? `<span class="h-pre">docker-</span>${esc(n.Hostname.slice(7))}` : esc(n.Hostname);
+    html += `<div class="node-card${healthy ? '' : ' down'}"${title}>
+      <div class="node-name">
+        <span class="node-dot ${healthy ? 'ok' : 'down'}" aria-hidden="true"></span>
+        <span class="host">${host}</span>
+        ${isLeader ? '<span class="node-tag lead">leader</span>' : ''}
+        ${healthy ? '' : `<span class="node-tag bad">${esc(n.Status !== 'Ready' ? n.Status : n.Availability)}</span>`}
+      </div>
+      ${body}
+    </div>`;
+  }
+  box.innerHTML = html || '<div class="empty">No node data.</div>';
+}
+
+function renderStacks(c) {
+  const box = $(`stacklist-${c}`);
+  const data = S.stacks[c];
+  const stale = !!S.stacksErr[c];
+  box.classList.toggle('is-stale', stale && !!data);
+  if (!data) {
+    box.innerHTML = stale ? `<div class="cluster-error">${esc(S.stacksErr[c])}</div>` : '<div class="empty">Loading&hellip;</div>';
+    return;
+  }
+  if (data.length === 0) { box.innerHTML = '<div class="empty">No stacks deployed.</div>'; return; }
+
+  const q = filterQ;
+  const svcMatches = svc => !!q && (svc.Name.toLowerCase().includes(q) || (svc.Image || '').toLowerCase().includes(q)
+    || (svc.Routes || []).some(r => r.host.toLowerCase().includes(q) || String(r.port) === q)
+    || (svc.Published || []).some(p => String(p.published) === q || String(p.target) === q));
+  let rows = data.map(s => ({ s, agg: aggregateStatus(s.services), key: `${c}:${s.Name}` }));
+
+  // A stack that starts misbehaving on its own opens once so the failing service
+  // is visible. Not right after an action here, since that is expected churn.
+  if (!stale) for (const { agg, key } of rows) {
+    if (agg.label === 'transitioning') {
+      if (!autoExpanded.has(key) && Date.now() - (lastActionAt[key] || 0) > 60000) expanded.add(key);
+      autoExpanded.add(key);
+    } else autoExpanded.delete(key);
+  }
+
+  rows = rows.filter(({ s, agg }) => {
+    if (problemsOnly && agg.cls !== 'mid') return false;
+    if (!q) return true;
+    return s.Name.toLowerCase().includes(q) || (s.services || []).some(svcMatches);
+  });
+  rows.sort((a, b) => (RANK[a.agg.label] - RANK[b.agg.label]) || a.s.Name.localeCompare(b.s.Name));
+
+  if (rows.length === 0) {
+    box.innerHTML = `<div class="empty">No stacks match${problemsOnly ? ' (only showing stacks that need attention)' : ''}.</div>`;
+    return;
+  }
+
+  // Scale bars against every stack in the cluster, not just the filtered ones,
+  // so filtering doesn't change what a full bar means.
+  const totals = new Map(data.map(s => [s.Name, stackTotals(c, s.services || [])]));
+  const maxUse = { cpu: 0, mem: 0 };
+  for (const t of totals.values()) if (t) { maxUse.cpu = Math.max(maxUse.cpu, t.cpu || 0); maxUse.mem = Math.max(maxUse.mem, t.mem); }
+
+  let html = '<div class="r-colhead" aria-hidden="true"><span>Stack</span><span>CPU</span><span>Memory</span><span>Actions</span></div>';
+  for (const { s, agg, key } of rows) {
+    const services = s.services || [];
+    const bad = services.filter(isUnhealthy).length;
+    const nameHit = q && s.Name.toLowerCase().includes(q);
+    const open = expanded.has(key) || (!!q && !nameHit);
+    const stackAct = busy.get(`${c}|stack|${s.Name}`);
+    const lock = stale || !!stackAct;
+    const id = domId(key);
+
+    html += `<div class="stack-card st-${agg.label}${open ? ' expanded' : ''}" id="${id}">
+      <div class="stack-head" data-key="${esc(key)}">
+        <button type="button" class="stack-toggle" data-act="toggle" data-key="${esc(key)}" data-fid="toggle|${esc(key)}"
+                aria-expanded="${open}" aria-controls="${id}-body">
+          <span class="chevron" aria-hidden="true">&#9656;</span>
+          <span class="stack-name">${esc(s.Name)}</span>
+          <span class="head-badges"><span class="pill ${agg.cls}"><span class="dotsm"></span>${agg.label}</span>
+          ${bad ? `<span class="svc-count bad" title="${bad} unhealthy service${bad === 1 ? '' : 's'}">${bad}&#8201;!</span>` : ''}</span>
+        </button>
+        ${stackUsageChips(c, totals.get(s.Name), maxUse)}
+        <div class="stack-actions">
+          ${button({ act: 'stack-start', c, name: s.Name, cls: 'start', icon: '&#9654;', label: 'Start',
+                     title: `Start stopped services in ${s.Name}`, disabled: lock || agg.label === 'running' || agg.label === 'empty',
+                     loading: stackAct === 'stack-start' })}
+          ${button({ act: 'stack-stop', c, name: s.Name, cls: 'stop', icon: '&#9632;', label: 'Stop',
+                     title: `Stop every service in ${s.Name}`, disabled: lock || agg.label === 'stopped' || agg.label === 'empty',
+                     loading: stackAct === 'stack-stop' })}
+          <details class="menu${lock ? ' disabled' : ''}" data-menu="${esc(key)}"${openMenu === key && !lock ? ' open' : ''}>
+            <summary title="More actions" aria-label="More actions for ${esc(s.Name)}">${['redeploy', 'remove', 'stack-upgrade'].includes(stackAct) ? '<span class="spin" aria-hidden="true"></span>' : '&middot;&middot;&middot;'}</summary>
+            <div class="menu-pop">
+              ${button({ act: 'stack-upgrade', c, name: s.Name, cls: '', icon: '&#8679;', label: 'Upgrade images&hellip;', disabled: lock || !s.services.length })}
+              ${button({ act: 'redeploy', c, name: s.Name, cls: '', icon: '&#8635;', label: 'Redeploy&hellip;', disabled: lock })}
+              ${button({ act: 'remove', c, name: s.Name, cls: 'danger', icon: '&#10005;', label: 'Remove stack&hellip;', disabled: lock })}
+            </div>
+          </details>
+        </div>
+      </div>
+      ${s.services_error ? `<div class="cluster-error">${esc(s.services_error)}</div>` : ''}
+      <div class="stack-body" id="${id}-body">
+      <table><thead><tr><th>Service</th><th class="col-node">Node</th><th title="CPU (% of one core) / memory, summed over all tasks">Usage</th><th class="col-ports" title="Linked: container port behind Traefik (hover for hostname). Plain: published external port (hover for details; dashed = host mode)">Ports</th><th class="col-image">Image</th><th><span class="sr">Actions</span></th></tr></thead><tbody>`;
+    for (const svc of services) {
+      const nodes = svc.Nodes && svc.Nodes.length
+        ? [...svc.Nodes].sort().map(n => `<span class="node-badge" title="${esc(n)}">${esc(shortNode(n))}</span>`).join('')
+        : '<span class="node-badge">&ndash;</span>';
+      const stopped = svc.Desired === 0;
+      const svcAct = busy.get(`${c}|svc|${svc.Name}`);
+      const rowLock = lock || !!svcAct;
+      const cls = [isUnhealthy(svc) ? 'bad' : '', svcMatches(svc) ? 'match' : ''].filter(Boolean).join(' ');
+      const b = (act, kls, icon, label, disabled) => button({
+        act, c, name: svc.Name, stack: s.Name, cls: kls, icon, label, title: `${label} ${svc.Name}`,
+        disabled: rowLock || disabled, loading: svcAct === act || (act === 'svc-menu' && svcAct === 'svc-upgrade'),
+      });
+      const ports = portsHtml(svc);
+      const st = svcStatus(svc);
+      html += `<tr${cls ? ` class="${cls}"` : ''}>
+        <td class="svc-name"><div class="svc-line">${st.dot}<span class="svc-label"><span title="${esc(svc.Name)} (${esc(svc.Mode)})">${esc(shortService(svc.Name, s.Name))}</span>${st.count}${svc.Mode === 'global' ? '<span class="mode-tag">global</span>' : ''}</span></div><div class="nodes-inline">${nodes}</div>${ports ? `<div class="ports ports-inline">${ports}</div>` : ''}</td>
+        <td class="col-node">${nodes}</td>
+        ${usageCell(c, svc)}
+        <td class="ports col-ports">${ports ? `<div class="ports-wrap">${ports}</div>` :'<span class="p-tgt" title="No Traefik route or published port">&ndash;</span>'}</td>
+        <td class="image col-image" title="${esc(svc.Image)}">${esc(shortImage(svc.Image))}</td>
+        <td class="svc-actions">
+          ${b('svc-stop', 'stop', '&#9632;', 'Stop', stopped)}
+          ${b('svc-start', 'start', '&#9654;', 'Start', !stopped)}
+          ${b('svc-restart', 'restart', '&#8635;', 'Restart', stopped)}
+          ${b('svc-menu', 'dots', '&middot;&middot;&middot;', 'Image and upgrade:', false)}
+        </td>
+      </tr>`;
+    }
+    html += `</tbody></table></div></div>`;
+  }
+  keepFocus(() => { box.innerHTML = html; });
+  if (svcPop && svcPop.c === c) placeSvcPop();
+}
+
+// ---------- polling ----------
+function applyResult(c, kind, data) {
+  const value = data[kind];
+  const err = Array.isArray(value) ? null : (data.error || 'unexpected response');
+  const snap = err ? `E:${err}` : JSON.stringify(value);
+  if (S.snap[c + kind] === snap) return false;
+  S.snap[c + kind] = snap;
+  if (err) S[`${kind}Err`][c] = err;
+  else { S[kind][c] = value; S[`${kind}Err`][c] = null; }
+  return true;
+}
+
+// Usage runs beside the main poll, not inside it: `docker stats` on the DMZ
+// takes a few seconds and must not hold up the stack list. One in flight per
+// cluster at most.
+async function refreshUsage(c) {
+  if (usageInflight[c]) return;
+  usageInflight[c] = true;
+  try {
+    const data = await api(`/api/usage/${c}`);
+    const ok = data && data.usage && typeof data.usage === 'object';
+    const snap = ok ? JSON.stringify([data.usage, data.errors]) : `E:${data.error}`;
+    if (S.snap[c + 'usage'] === snap) return;
+    S.snap[c + 'usage'] = snap;
+    if (ok) { S.usage[c] = data.usage; S.usageErr[c] = null; S.usageNodeErr[c] = data.errors || {}; }
+    else { S.usage[c] = null; S.usageErr[c] = data.error || 'unexpected response'; S.usageNodeErr[c] = {}; }
+    if (S.stacks[c]) renderStacks(c);
+  } finally {
+    usageInflight[c] = false;
+  }
+}
+
+async function refreshCluster(c) {
+  refreshUsage(c);
+  const [nodeData, stackData] = await Promise.all([api(`/api/nodes/${c}`), api(`/api/stacks/${c}`)]);
+  const nodesChanged = applyResult(c, 'nodes', nodeData);
+  const stacksChanged = applyResult(c, 'stacks', stackData);
+  const now = new Date();
+  if (S.nodesErr[c] || S.stacksErr[c]) { if (!S.failSince[c]) S.failSince[c] = now; }
+  else S.failSince[c] = null;
+  S.checkedAt[c] = now;
+  if (nodesChanged) renderNodes(c);
+  if (stacksChanged) renderStacks(c);
+  renderHead(c);
+}
+
+// Chained setTimeout rather than setInterval, so a slow DMZ round-trip can't
+// stack up overlapping polls. An action calls poll() for an immediate refresh;
+// if one is already in flight, it runs again straight after. Hidden tabs skip
+// polling and refresh as soon as they become visible again.
+function nextPollDelay() {
+  if (busy.size) return POLL_FAST_MS;
+  const converging = CLUSTERS.some(c => (S.stacks[c] || []).some(s => (s.services || []).some(isUnhealthy)));
+  return converging ? POLL_FAST_MS : POLL_MS;
+}
+
+async function poll() {
+  clearTimeout(pollTimer);
+  if (polling) { pollAgain = true; return; }
+  polling = true;
+  try {
+    if (!document.hidden) await Promise.all(CLUSTERS.map(refreshCluster));
+  } finally {
+    polling = false;
+    if (pollAgain) { pollAgain = false; poll(); }
+    else pollTimer = setTimeout(poll, nextPollDelay());
+  }
+}
+
+// ---------- feedback: toasts + activity drawer ----------
+function toast(title, kind) {
+  const t = document.createElement('div');
+  t.innerHTML = `<div class="toast-body"><div class="toast-title"></div></div>
+    <button type="button" class="toast-x" aria-label="Dismiss">&times;</button>`;
+  t.querySelector('.toast-x').onclick = () => t.remove();
+  let timer = null;
+  t.update = (title, kind, detail) => {
+    t.className = `toast ${kind}`;
+    const head = t.querySelector('.toast-title');
+    head.innerHTML = kind === 'pending' ? '<span class="spin" aria-hidden="true"></span>'
+      : kind === 'ok' ? '<span aria-hidden="true">&#10003;</span>' : kind === 'fail' ? '<span aria-hidden="true">&#9888;</span>' : '';
+    head.append(document.createTextNode(title));
+    t.querySelector('.toast-detail')?.remove();
+    if (detail) {
+      const pre = document.createElement('pre');
+      pre.className = 'toast-detail';
+      pre.textContent = detail.length > 600 ? detail.slice(0, 600) + '…' : detail;
+      t.querySelector('.toast-body').append(pre);
+    }
+    clearTimeout(timer);
+    if (kind === 'ok') timer = setTimeout(() => t.remove(), 5000);
+  };
+  t.update(title, kind);
+  $('toasts').prepend(t);
+  const all = $('toasts').children;
+  while (all.length > 5) all[all.length - 1].remove();
+  return t;
+}
+
+function log(msg, kind = '') {
+  const row = document.createElement('div');
+  row.className = `log-row ${kind}`;
+  const time = document.createElement('time');
+  time.textContent = fmtTime(new Date());
+  const text = document.createElement('span');
+  text.textContent = msg;
+  row.append(time, text);
+  const list = $('logList');
+  list.prepend(row);
+  while (list.children.length > 200) list.lastChild.remove();
+  $('logLast').textContent = msg.split('\n')[0];
+  if (kind === 'fail' && !$('drawer').open) { unreadFails++; updateBadge(); }
+}
+
+function updateBadge() {
+  const b = $('failBadge');
+  b.hidden = unreadFails === 0;
+  b.textContent = unreadFails;
+  b.title = `${unreadFails} failed action${unreadFails === 1 ? '' : 's'}`;
+  renderShell();
+}
+
+// ---------- actions ----------
+async function action({ c, scope, name, stack, act, label, path, body }) {
+  const key = `${c}|${scope}|${name}`;
+  busy.set(key, act);
+  lastActionAt[`${c}:${stack || name}`] = Date.now();
+  renderStacks(c);
+  const full = `${label} on ${LABELS[c]}`;
+  const t = toast(`${full}…`, 'pending');
+  log(`${full}…`);
+  const data = await api(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  busy.delete(key);
+  const out = (data.output || data.error || '').trim();
+  if (data.ok) {
+    t.update(full, 'ok', out);
+    log(out ? `${full}: ${out}` : `${full}: ok`, 'ok');
+  } else {
+    t.update(`Failed: ${full}`, 'fail', out || 'failed');
+    log(`FAILED: ${full}: ${out || 'failed'}`, 'fail');
+  }
+  renderStacks(c);
+  poll();
+  return data;
+}
+
+function findStack(c, name) { return (S.stacks[c] || []).find(s => s.Name === name); }
+
+function serviceList(services, pred = () => true) {
+  const items = services.filter(pred).map(s => `<li>${esc(s.Name)} <span>(${esc(s.Replicas)})</span></li>`);
+  return items.length ? `<ul>${items.join('')}</ul>` : '';
+}
+
+async function stopStack(c, name) {
+  const s = findStack(c, name);
+  const ok = await openDialog({
+    title: `Stop ${name}?`,
+    body: `<p>Stops every running service in <b>${esc(name)}</b> on ${esc(LABELS[c])}. Replica counts are saved so <b>Start</b> can restore them.</p>`
+      + serviceList(s ? s.services : [], svc => svc.Desired > 0),
+    okLabel: 'Stop stack', okClass: 'solid-danger',
+  });
+  if (ok) action({ c, scope: 'stack', name, act: 'stack-stop', label: `Stopping stack ${name}`, path: '/api/stack/stop', body: { cluster: c, stack: name } });
+}
+
+async function removeStack(c, name) {
+  const s = findStack(c, name);
+  const ok = await openDialog({
+    title: `Remove ${name}?`,
+    body: `<p>Runs <code>docker stack rm</code> on ${esc(LABELS[c])}. Every service below is deleted, and saved replica counts for this stack are forgotten. Volumes and compose files are kept.</p>`
+      + serviceList(s ? s.services : []),
+    okLabel: 'Remove stack', okClass: 'solid-danger', confirmText: name,
+  });
+  if (ok) action({ c, scope: 'stack', name, act: 'remove', label: `Removing stack ${name}`, path: '/api/remove', body: { cluster: c, stack: name } });
+}
+
+// Compose files follow <dir>/<stack>.yml; a cluster-specific variant
+// (<stack>-<cluster>.yml, e.g. stackctl-dmz.yml) wins on that cluster.
+function bestComposeMatch(c, stack) {
+  return composeFiles.find(f => composeBase(f) === `${stack}-${c}`)
+      || composeFiles.find(f => composeBase(f) === stack) || null;
+}
+
+function fileOptions(selected) {
+  return composeFiles.map(f => `<option value="${esc(f)}"${f === selected ? ' selected' : ''}>${esc(f)}</option>`).join('');
+}
+
+async function redeployStack(c, name) {
+  if (!composeFiles.length) await loadCompose();
+  const match = bestComposeMatch(c, name);
+  const res = await openDialog({
+    title: `Redeploy ${name}`,
+    body: `<p>Runs <code>docker stack deploy</code> for <b>${esc(name)}</b> on ${esc(LABELS[c])}. Services whose config changed are updated; others are left alone.</p>`
+      + (match ? '' : `<p class="note">No compose file named <code>${esc(name)}.yml</code> was found. Pick the right one.</p>`)
+      + `<label class="field"><span>Compose file</span><select name="file">${match ? '' : '<option value="">Choose a file&hellip;</option>'}${fileOptions(match)}</select></label>`,
+    okLabel: 'Deploy', okClass: 'solid-primary',
+    validate: v => !!v.file,
+  });
+  if (res) action({ c, scope: 'stack', name, act: 'redeploy', label: `Deploying ${res.file} as ${name}`, path: '/api/deploy', body: { cluster: c, stack: name, file: res.file } });
+}
+
+// ---------- image check / upgrade ----------
+const IMG_INFO_TTL_MS = 60000;   // reuse a registry check this long before asking again
+function shortDigest(d) { d = String(d || ''); return d.startsWith('sha256:') ? d.slice(0, 19) + '…' : 'no digest'; }
+function findSvc(c, stack, name) { const s = findStack(c, stack); return s && s.services.find(x => x.Name === name); }
+
+async function checkImages(c, names) {
+  const q = names.map(n => 'service=' + encodeURIComponent(n)).join('&');
+  return api(`/api/image-check/${c}?${q}`);
+}
+
+// Fetch (or refetch) one service's image info for its menu.
+async function loadImgInfo(c, name, force) {
+  const key = `${c}|${name}`;
+  const cur = imgInfo.get(key);
+  if (cur && (cur.loading || (!force && Date.now() - cur.at < IMG_INFO_TTL_MS))) return;
+  imgInfo.set(key, { loading: true });
+  renderSvcPop();
+  const data = await checkImages(c, [name]);
+  const info = (data.services || [])[0] || { status: 'error', error: data.error || 'no answer' };
+  imgInfo.set(key, { data: info, at: Date.now() });
+  renderSvcPop();
+}
+
+function forgetImgInfo(c, names) { for (const n of names) imgInfo.delete(`${c}|${n}`); }
+
+function svcTrigger() {
+  return svcPop && document.querySelector(`[data-fid="svc-menu|${svcPop.c}|${CSS.escape(svcPop.name)}"]`);
+}
+
+function openSvcPop(c, name, stack) {
+  for (const d of document.querySelectorAll('details.menu[open]')) d.open = false;
+  openMenu = null;
+  svcPop = { c, name, stack };
+  renderSvcPop();
+  loadImgInfo(c, name, false);
+}
+
+function closeSvcPop(focus) {
+  const trig = svcTrigger();
+  svcPop = null;
+  $('svcPop').hidden = true;
+  if (trig) { trig.setAttribute('aria-expanded', 'false'); if (focus) trig.focus(); }
+}
+
+function renderSvcPop() {
+  const pop = $('svcPop');
+  if (!svcPop) return;
+  const { c, name, stack } = svcPop;
+  const svc = findSvc(c, stack, name);
+  if (!svc) { closeSvcPop(false); return; }
+  const entry = imgInfo.get(`${c}|${name}`);
+  const d = entry && entry.data;
+  const ref = d && d.ref || String(svc.Image || '').split('@')[0];
+  const running = d ? d.running : String(svc.Image || '').split('@')[1];
+  let status, cls = '', canUp = false;
+  if (!d) status = '<span class="spin" aria-hidden="true"></span>Checking the registry&hellip;';
+  else if (d.status === 'current') { status = '&#10003; Up to date'; cls = 'ok'; }
+  else if (d.status === 'update') { status = `Update available: ${esc(shortDigest(d.newest))}`; cls = 'upd'; canUp = true; }
+  else if (d.status === 'unpinned') { status = 'Not pinned to a digest'; cls = 'warn'; canUp = true; }
+  else { status = `Couldn't check: ${esc(d.error || 'unknown error')}`; cls = 'err'; }
+  const version = d ? (d.version || 'not labelled') : '&hellip;';
+  pop.innerHTML = `<div class="img-info">
+      <div class="ii-row"><span>Image</span><code>${esc(ref)}</code></div>
+      <div class="ii-row"><span>Version</span><span>${d ? esc(version) : version}</span></div>
+      ${d && d.created ? `<div class="ii-row"><span>Built</span><span>${esc(d.created)}</span></div>` : ''}
+      <div class="ii-row"><span>Running</span><code>${esc(shortDigest(running))}</code></div>
+      <div class="ii-status ${cls}">${status}</div>
+    </div>
+    ${button({ act: 'svc-upgrade', c, name, stack, cls: '', icon: '&#8679;', label: 'Upgrade&hellip;', disabled: !canUp || !!busy.get(`${c}|svc|${name}`) })}
+    ${button({ act: 'svc-check', c, name, stack, cls: '', icon: '&#8635;', label: 'Check again', disabled: !d })}`;
+  pop.setAttribute('aria-label', `Image of ${name}`);
+  pop.hidden = false;
+  placeSvcPop();
+}
+
+// Fixed position next to the row's ··· button; flips above it near the bottom
+// of the window. Re-run after every re-render (the button is recreated).
+function placeSvcPop() {
+  const pop = $('svcPop');
+  if (!svcPop || pop.hidden) return;
+  const trig = svcTrigger();
+  if (!trig || !trig.offsetParent) { closeSvcPop(false); return; }
+  trig.setAttribute('aria-expanded', 'true');
+  const r = trig.getBoundingClientRect();
+  const w = pop.offsetWidth, h = pop.offsetHeight;
+  const left = Math.max(8, Math.min(r.right - w, window.innerWidth - w - 8));
+  let top = r.bottom + 4;
+  if (top + h > window.innerHeight - 8 && r.top - 4 - h > 8) top = r.top - 4 - h;
+  pop.style.left = `${left}px`;
+  pop.style.top = `${top}px`;
+}
+
+async function upgradeService(c, name, stack) {
+  const svc = findSvc(c, stack, name);
+  const d = (imgInfo.get(`${c}|${name}`) || {}).data || {};
+  const ref = d.ref || (svc ? String(svc.Image || '').split('@')[0] : '');
+  const ok = await openDialog({
+    title: `Upgrade ${name}?`,
+    body: `<p>Moves <b>${esc(name)}</b> on ${esc(LABELS[c])} to the newest image for <code>${esc(ref || 'its current tag')}</code> with a rolling update.</p>`
+      + (d.newest ? `<p>${esc(shortDigest(d.running))} &rarr; <b>${esc(shortDigest(d.newest))}</b></p>` : '')
+      + `<p class="note">A pinned version tag stays on that version. To move to a new version, change the tag in the compose file and redeploy.</p>`,
+    okLabel: 'Upgrade', okClass: 'solid-primary',
+  });
+  if (!ok) return;
+  await action({ c, scope: 'svc', name, stack, act: 'svc-upgrade', label: `Upgrading ${name}`, path: '/api/upgrade',
+                 body: { cluster: c, service: name, digest: d.newest || null } });
+  forgetImgInfo(c, [name]);
+}
+
+async function upgradeStack(c, name) {
+  const s = findStack(c, name);
+  if (!s || !s.services.length) return;
+  const t = toast(`Checking images in ${name}…`, 'pending');
+  const data = await checkImages(c, s.services.map(x => x.Name));
+  if (!data.services) { t.update(`Couldn't check images in ${name}`, 'fail', data.error || 'failed'); return; }
+  t.remove();
+  for (const d of data.services) imgInfo.set(`${c}|${d.service}`, { data: d, at: Date.now() });
+  const todo = data.services.filter(d => d.status === 'update' || d.status === 'unpinned');
+  const errors = data.services.filter(d => d.status === 'error');
+  if (!todo.length) {
+    const msg = data.services.map(d => `${shortService(d.service, name)}: ${d.status === 'error' ? `couldn't check (${d.error})` : 'up to date'}`).join('\n');
+    const title = errors.length ? `${name}: nothing to upgrade, ${errors.length} couldn't be checked` : `${name}: every image is up to date`;
+    const kind = errors.length ? 'fail' : 'ok';
+    toast(title, kind).update(title, kind, msg);
+    return;
+  }
+  const order = { update: 0, unpinned: 0, error: 1, current: 2 };
+  const rows = [...data.services].sort((a, b) => order[a.status] - order[b.status] || a.service.localeCompare(b.service)).map(d => {
+    const short = esc(shortService(d.service, name));
+    const meta = `<span class="u-meta">${esc(d.ref || '')}${d.version ? ` &middot; ${esc(d.version)}` : ''}</span>`;
+    if (d.status === 'update' || d.status === 'unpinned') {
+      const st = d.db ? '<span class="u-st db">database: tick to include</span>'
+        : `<span class="u-st upd">${d.status === 'update' ? 'update available' : 'not pinned'}</span>`;
+      return `<li><label><input type="checkbox" name="svc:${esc(d.service)}" value="${esc(d.newest)}"${d.db ? '' : ' checked'}>
+        <span><span class="u-name">${short}</span>${meta}</span>${st}</label></li>`;
+    }
+    const st = d.status === 'current' ? '<span class="u-st ok">up to date</span>' : `<span class="u-st err" title="${esc(d.error)}">couldn't check</span>`;
+    return `<li class="muted"><label><input type="checkbox" disabled><span><span class="u-name">${short}</span>${meta}</span>${st}</label></li>`;
+  }).join('');
+  const res = await openDialog({
+    title: `Upgrade images in ${name}`,
+    body: `<p>${todo.length} of ${data.services.length} service${data.services.length === 1 ? '' : 's'} in <b>${esc(name)}</b> on ${esc(LABELS[c])} can move to a newer image. Ticked ones are upgraded one after another with rolling updates.</p>`
+      + `<ul class="upg-list">${rows}</ul>`
+      + (todo.some(d => d.db) ? `<p class="note">Database images are left unticked: a loose tag like <code>redis:alpine</code> can jump a major version.</p>` : ''),
+    okLabel: 'Upgrade', okClass: 'solid-primary',
+    validate: v => Object.keys(v).some(k => k.startsWith('svc:')),
+  });
+  if (!res) return;
+  const services = Object.entries(res).filter(([k]) => k.startsWith('svc:')).map(([k, v]) => ({ name: k.slice(4), digest: v }));
+  await action({ c, scope: 'stack', name, act: 'stack-upgrade', label: `Upgrading ${services.length} image${services.length === 1 ? '' : 's'} in ${name}`,
+                 path: '/api/stack/upgrade', body: { cluster: c, stack: name, services } });
+  forgetImgInfo(c, services.map(x => x.name));
+}
+
+async function deployNew() {
+  const c = $('deployCluster').value;
+  const file = $('deployFile').value;
+  const input = $('deployStackName');
+  const stack = input.value.trim();
+  if (!file) { toast('Pick a compose file first', 'fail'); return; }
+  if (!NAME_RE.test(stack)) {
+    input.classList.add('invalid');
+    input.focus();
+    toast('Stack name: letters, digits, "_", "." or "-", starting with a letter or digit', 'fail');
+    return;
+  }
+  const exists = !!findStack(c, stack);
+  const ok = await openDialog({
+    title: exists ? `Update ${stack}?` : `Deploy ${stack}?`,
+    body: `<p>Deploy <code>${esc(file)}</code> as <b>${esc(stack)}</b> on ${esc(LABELS[c])}.</p>`
+      + (exists ? `<p class="note">A stack called ${esc(stack)} already exists there, so this updates it.</p>` : ''),
+    okLabel: 'Deploy', okClass: 'solid-primary',
+  });
+  if (!ok) return;
+  if ($('deployDlg').open) $('deployDlg').close();
+  const btn = $('deployBtn');
+  btn.disabled = true;
+  btn.querySelector('.ico').outerHTML = '<span class="spin ico" aria-hidden="true"></span>';
+  await action({ c, scope: 'stack', name: stack, act: 'redeploy', label: `Deploying ${file} as ${stack}`, path: '/api/deploy', body: { cluster: c, stack, file } });
+  btn.querySelector('.ico').outerHTML = '<span class="ico" aria-hidden="true">&#8679;</span>';
+  btn.disabled = false;
+}
+
+function toggleStack(key) {
+  if (expanded.has(key)) expanded.delete(key); else expanded.add(key);
+  store('stackctl.expanded', [...expanded]);
+  const el = $(domId(key));
+  if (!el) return;
+  const open = el.classList.toggle('expanded');
+  el.querySelector('.stack-toggle').setAttribute('aria-expanded', open);
+}
+
+function handleAct(b) {
+  const { act, c, name, stack } = b.dataset;
+  const menu = b.closest('details.menu');
+  if (menu) { menu.open = false; openMenu = null; }
+  if (b.closest('#svcPop') && act !== 'svc-check') closeSvcPop(false);
+  switch (act) {
+    case 'toggle': return toggleStack(b.dataset.key);
+    case 'svc-stop':
+      return action({ c, scope: 'svc', name, stack, act, label: `Stopping ${name}`, path: '/api/scale', body: { cluster: c, service: name, replicas: 0 } });
+    case 'svc-start':
+      return action({ c, scope: 'svc', name, stack, act, label: `Starting ${name}`, path: '/api/scale', body: { cluster: c, service: name, replicas: null } });
+    case 'svc-restart':
+      return action({ c, scope: 'svc', name, stack, act, label: `Restarting ${name}`, path: '/api/restart', body: { cluster: c, service: name } });
+    case 'svc-menu': return svcPop && svcPop.c === c && svcPop.name === name ? closeSvcPop(false) : openSvcPop(c, name, stack);
+    case 'svc-check': return loadImgInfo(c, name, true);
+    case 'svc-upgrade': return upgradeService(c, name, stack);
+    case 'stack-upgrade': return upgradeStack(c, name);
+    case 'stack-start':
+      return action({ c, scope: 'stack', name, act, label: `Starting stack ${name}`, path: '/api/stack/start', body: { cluster: c, stack: name } });
+    case 'stack-stop': return stopStack(c, name);
+    case 'redeploy': return redeployStack(c, name);
+    case 'remove': return removeStack(c, name);
+  }
+}
+
+// ---------- dialog ----------
+// Resolves to the form values on confirm, or null on cancel / Esc / backdrop.
+function openDialog(o) {
+  return new Promise(resolve => {
+    const dlg = $('dlg'), form = $('dlgForm'), ok = $('dlgOk');
+    $('dlgTitle').textContent = o.title;
+    $('dlgBody').innerHTML = o.body + (o.confirmText
+      ? `<label class="field"><span>Type <b>${esc(o.confirmText)}</b> to confirm</span><input type="text" name="confirm" autocomplete="off" spellcheck="false"></label>`
+      : '');
+    ok.textContent = o.okLabel || 'OK';
+    ok.className = o.okClass || 'primary';
+    const values = () => Object.fromEntries(new FormData(form));
+    const check = () => {
+      const v = values();
+      ok.disabled = (o.confirmText && v.confirm !== o.confirmText) || (o.validate && !o.validate(v));
+    };
+    form.oninput = form.onchange = check;
+    check();
+    let settled = false;
+    const done = val => { if (settled) return; settled = true; if (dlg.open) dlg.close(); resolve(val); };
+    form.onsubmit = e => { e.preventDefault(); if (!ok.disabled) done(values()); };
+    $('dlgCancel').onclick = () => done(null);
+    dlg.oncancel = e => { e.preventDefault(); done(null); };
+    // The close event is async: one left over from the previous dialog can
+    // arrive after this one opened, so only treat it as a cancel if we're shut.
+    dlg.onclose = () => { if (!dlg.open) done(null); };
+    dlg.onclick = e => { if (e.target === dlg) done(null); };
+    dlg.showModal();
+    (dlg.querySelector('#dlgBody input, #dlgBody select') || (o.okClass === 'solid-danger' ? $('dlgCancel') : ok)).focus();
+  });
+}
+
+// ---------- deploy form ----------
+async function loadCompose() {
+  const data = await api('/api/compose-files');
+  composeFiles = data.files || [];
+  const sel = $('deployFile');
+  const prev = sel.value;
+  sel.innerHTML = '<option value="">Choose a compose file&hellip;</option>' + fileOptions(prev);
+  suggestStackName();
+}
+
+// Suggest the file's basename as the stack name (<dir>/<stack>.yml), minus a
+// "-<cluster>" suffix. Only fills the box while the user hasn't typed their own.
+let autoStackName = '';
+function suggestStackName() {
+  const input = $('deployStackName');
+  const file = $('deployFile').value;
+  if (!file || (input.value && input.value !== autoStackName)) return;
+  const c = $('deployCluster').value;
+  let name = composeBase(file);
+  if (name.endsWith(`-${c}`)) name = name.slice(0, -(c.length + 1));
+  autoStackName = name;
+  input.value = name;
+  input.classList.remove('invalid');
+}
+
+// ---------- RSS design: sidebar, topbar, summary strip ----------
+// The filter, Needs attention toggle, design menu, theme switch and deploy row
+// exist once; this moves them between the classic header and the RSS shell.
+function placeControls() {
+  if (isRss()) {
+    $('rTools').append($('ctlProblems'), $('ctlSearch'));
+    $('rFootCtl').append($('ctlPalette'), $('ctlTheme'));
+    $('deployDlgBody').append($('deployRow'));
+  } else {
+    $('topTools').append($('ctlSearch'), $('ctlProblems'), $('ctlPalette'), $('ctlTheme'));
+    $('deployBox').append($('deployRow'));
+    if ($('deployDlg').open) $('deployDlg').close();
+    document.body.classList.remove('r-nav-open');
+  }
+}
+
+function setView(v) {
+  document.documentElement.dataset.view = v;
+  store('stackctl.view', v);
+  document.body.classList.remove('r-nav-open');
+  renderShell();
+  window.scrollTo({ top: 0 });
+}
+
+function setBadge(b, n) { b.hidden = !n; b.textContent = n || ''; }
+
+function renderShell() {
+  if (!isRss()) return;
+  const view = document.documentElement.dataset.view;
+  const shown = CLUSTERS.includes(view) ? [view] : CLUSTERS;
+  const badOf = c => (S.stacks[c] || []).flatMap(s => s.services || []).filter(isUnhealthy).length;
+  let total = 0;
+  for (const c of CLUSTERS) {
+    const bad = badOf(c);
+    total += bad;
+    setBadge($(`rnb-${c}`), bad);
+    const err = S.stacksErr[c] || S.nodesErr[c];
+    const st = $(`rst-${c}`);
+    st.classList.toggle('failing', !!err);
+    st.querySelector('span').textContent = `${SHORT[c] || LABELS[c]} ${err ? `failing since ${fmtTime(S.failSince[c])}`
+      : S.checkedAt[c] ? `checked ${fmtTime(S.checkedAt[c])}` : 'connecting…'}`;
+  }
+  setBadge($('rnb-all'), total);
+  setBadge($('rnb-act'), unreadFails);
+  for (const a of document.querySelectorAll('.r-nav [data-view]')) {
+    const on = a.dataset.view === (CLUSTERS.includes(view) ? view : 'all');
+    a.classList.toggle('on', on);
+    if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
+  }
+  $('rCrumbs').innerHTML = `Clusters / <b>${esc(CLUSTERS.includes(view) ? SHORT[view] || LABELS[view] : 'All')}</b>`;
+
+  const stacks = shown.flatMap(c => S.stacks[c] || []);
+  const aggs = stacks.map(s => aggregateStatus(s.services));
+  const count = label => aggs.filter(a => a.label === label).length;
+  const attention = aggs.filter(a => a.cls === 'mid').length;
+  const bad = shown.reduce((a, c) => a + badOf(c), 0);
+  const nodes = shown.flatMap(c => S.nodes[c] || []);
+  const ready = nodes.filter(n => n.Status === 'Ready' && n.Availability === 'Active').length;
+  const busiest = nodes.filter(n => (n.metrics || {}).mem_used_pct != null)
+    .sort((a, b) => b.metrics.mem_used_pct - a.metrics.mem_used_pct)[0];
+  const shortHost = h => h.replace(/^docker-/, '');
+  $('rStrip').innerHTML = `
+    <div><span class="label">Stacks</span><span class="value">${stacks.length}<small>${count('running')} running &middot; ${count('stopped')} stopped</small></span></div>
+    <a href="#" data-r="attention" class="${attention ? 'is-due' : ''}${problemsOnly ? ' on' : ''}" title="Show only stacks that need attention"><span class="label">Needs attention</span><span class="value">${attention}<small>${bad} unhealthy service${bad === 1 ? '' : 's'}</small></span></a>
+    <div class="${nodes.length && ready < nodes.length ? 'is-due' : ''}"><span class="label">Nodes ready</span><span class="value">${nodes.length ? `${ready}/${nodes.length}` : '&ndash;'}</span></div>
+    <div class="${busiest && busiest.metrics.mem_used_pct >= 90 ? 'is-warn' : ''}"><span class="label">Busiest node</span><span class="value">${busiest
+      ? `${Math.round(busiest.metrics.mem_used_pct)}%<small>memory &middot; ${esc(shortHost(busiest.Hostname))}</small>` : '&ndash;'}</span></div>`;
+}
+
+function initShell() {
+  $('rClusterNav').innerHTML = CLUSTERS.map(c =>
+    `<a href="#" data-view="${esc(c)}"><i class="cl-dot ${esc(c)}"></i><span class="t">${esc(SHORT[c] || LABELS[c])}</span><b id="rnb-${esc(c)}" hidden></b></a>`).join('');
+  $('rStatus').innerHTML = CLUSTERS.map(c =>
+    `<div class="r-status" id="rst-${esc(c)}"><i class="r-dot" aria-hidden="true"></i><span></span></div>`).join('');
+  document.addEventListener('click', e => {
+    const v = e.target.closest('a[data-view]');   // not bare [data-view]: <html> carries it too
+    if (v) { e.preventDefault(); setView(v.dataset.view); return; }
+    const r = e.target.closest('[data-r]');
+    if (!r) return;
+    e.preventDefault();
+    switch (r.dataset.r) {
+      case 'deploy':
+        document.body.classList.remove('r-nav-open');
+        $('deployDlg').showModal();
+        $('deployFile').focus();
+        break;
+      case 'deploy-close': $('deployDlg').close(); break;
+      case 'activity': $('drawer').open = !$('drawer').open; break;
+      case 'attention': { const po = $('problemsOnly'); po.checked = !po.checked; po.dispatchEvent(new Event('change')); break; }
+      case 'menu': document.body.classList.toggle('r-nav-open'); break;
+      case 'close': document.body.classList.remove('r-nav-open'); break;
+    }
+  });
+  $('deployDlg').addEventListener('click', e => { if (e.target === $('deployDlg')) $('deployDlg').close(); });
+  placeControls();
+}
+
+// ---------- wiring ----------
+function init() {
+  $('clusters').innerHTML = CLUSTERS.map(c => `
+    <section class="cluster ${esc(c)}" id="cluster-${esc(c)}" aria-labelledby="h-${esc(c)}">
+      <div class="cluster-head">
+        <span class="dot" aria-hidden="true"></span><h2 id="h-${esc(c)}">${esc(LABELS[c])}</h2>
+        <span class="cluster-counts" id="counts-${esc(c)}"></span>
+        <span class="cluster-status" id="status-${esc(c)}"><span class="pulse" aria-hidden="true"></span><span class="txt">connecting&hellip;</span></span>
+      </div>
+      <div class="stale-banner" id="stale-${esc(c)}" role="status" hidden></div>
+      <div class="node-strip" id="nodestrip-${esc(c)}"><div class="empty">Loading nodes&hellip;</div></div>
+      <div class="stack-list" id="stacklist-${esc(c)}"><div class="empty">Loading&hellip;</div></div>
+    </section>`).join('');
+
+  document.addEventListener('click', e => {
+    for (const d of document.querySelectorAll('details.menu[open]')) {
+      if (!d.contains(e.target)) { d.open = false; if (openMenu === d.dataset.menu) openMenu = null; }
+    }
+    if (svcPop && !e.target.closest('#svcPop') && !e.target.closest('[data-act="svc-menu"]')) closeSvcPop(false);
+    const b = e.target.closest('[data-act]');
+    if (b) { if (!b.disabled) handleAct(b); return; }
+    const head = e.target.closest('.stack-head');
+    if (head && !e.target.closest('.stack-actions')) toggleStack(head.dataset.key);
+  });
+
+  // Remember which menu is open so a poll re-render doesn't snap it shut.
+  document.addEventListener('toggle', e => {
+    const d = e.target;
+    if (!(d instanceof HTMLDetailsElement)) return;
+    if (d.matches('details.menu')) {
+      if (d.open) {
+        openMenu = d.dataset.menu;
+        for (const other of document.querySelectorAll('details.menu[open]')) if (other !== d) other.open = false;
+      } else if (openMenu === d.dataset.menu) openMenu = null;
+    } else if (d.id === 'drawer' && d.open) { unreadFails = 0; updateBadge(); }
+  }, true);
+
+  const filter = $('filter');
+  filter.addEventListener('input', () => { filterQ = filter.value.trim().toLowerCase(); CLUSTERS.forEach(renderStacks); });
+  filter.addEventListener('keydown', e => { if (e.key === 'Escape') { filter.value = ''; filter.dispatchEvent(new Event('input')); filter.blur(); } });
+
+  const po = $('problemsOnly');
+  po.checked = problemsOnly;
+  po.addEventListener('change', () => { problemsOnly = po.checked; store('stackctl.problemsOnly', problemsOnly); CLUSTERS.forEach(renderStacks); renderShell(); });
+
+  // Light/dark switch and palette picker. The head script owns the actual
+  // data-mode / data-palette attributes (window.stackctlTheme); these only
+  // store the choice and keep the controls' pressed/checked state in sync.
+  const syncModeButtons = choice => {
+    for (const b of document.querySelectorAll('[data-theme-choice]')) b.setAttribute('aria-pressed', b.dataset.themeChoice === choice);
+  };
+  syncModeButtons(load('stackctl.theme', 'system'));
+  for (const b of document.querySelectorAll('[data-theme-choice]')) {
+    b.addEventListener('click', () => {
+      const choice = b.dataset.themeChoice;
+      store('stackctl.theme', choice);
+      window.stackctlTheme.mode(choice);
+      syncModeButtons(choice);
+    });
+  }
+
+  const syncPalette = () => {
+    const current = document.documentElement.dataset.palette;
+    for (const b of document.querySelectorAll('[data-palette-choice]')) {
+      const on = b.dataset.paletteChoice === current;
+      b.setAttribute('aria-checked', on);
+      if (on) $('paletteName').textContent = b.dataset.label;
+    }
+  };
+  syncPalette();
+  for (const b of document.querySelectorAll('[data-palette-choice]')) {
+    b.addEventListener('click', () => {
+      store('stackctl.palette', b.dataset.paletteChoice);
+      window.stackctlTheme.palette(b.dataset.paletteChoice);
+      syncPalette();
+      placeControls();
+      renderAll();
+      const menu = b.closest('details');
+      menu.open = false;
+      menu.querySelector('summary').focus();
+    });
+  }
+
+  document.addEventListener('keydown', e => {
+    const typing = /^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName);
+    if (e.key === '/' && !typing && !$('dlg').open) { e.preventDefault(); filter.focus(); filter.select(); }
+    if (e.key === 'Escape' && svcPop && !$('dlg').open) { closeSvcPop(true); return; }
+    if (e.key === 'Escape' && openMenu) {
+      const d = document.querySelector('details.menu[open]');
+      if (d) { d.open = false; d.querySelector('summary').focus(); }
+    }
+  });
+
+  $('deployFile').addEventListener('change', suggestStackName);
+  $('deployCluster').addEventListener('change', suggestStackName);
+  $('deployStackName').addEventListener('input', e => e.target.classList.remove('invalid'));
+  $('deployStackName').addEventListener('keydown', e => { if (e.key === 'Enter') deployNew(); });
+  $('deployBtn').addEventListener('click', deployNew);
+
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) poll(); });
+  window.addEventListener('resize', placeSvcPop);
+  window.addEventListener('scroll', placeSvcPop, { capture: true, passive: true });
+
+  initShell();
+  renderAll();
+  loadCompose();
+  poll();
+}
+
+init();
+</script>
+</body>
+</html>
