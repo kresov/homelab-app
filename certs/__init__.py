@@ -79,6 +79,9 @@ def create_app(config=None):
         SECRET_KEY=_secret("SECRET_KEY"),
         SQLALCHEMY_DATABASE_URI=_database_uri() if production or env("DATABASE_URL") else "sqlite:///certs-dev.db",
         SQLALCHEMY_TRACK_MODIFICATIONS=False,
+        # Swarm's VIP drops idle TCP connections (~15 min) without telling either side, so a pooled connection
+        # can be dead when the next request picks it up. Test it first, and never keep one longer than 5 min.
+        SQLALCHEMY_ENGINE_OPTIONS={"pool_pre_ping": True, "pool_recycle": 300},
         SESSION_COOKIE_SECURE=production,
         SESSION_COOKIE_HTTPONLY=True,
         SESSION_COOKIE_SAMESITE="Lax",
