@@ -337,5 +337,5 @@ def test_csrf_error_is_friendly_page_in_app_shell():
         r = app.test_client().post("/issue", data={"mode": "generate"})
         body = r.get_data(as_text=True)
         assert r.status_code == 400
-        assert "security token" in body and "Overview" in body and "<nav" in body
+        assert "security token" in body and "Overview" in body and 'id="shell-menu"' in body
         assert "CSRF" not in body

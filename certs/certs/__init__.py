@@ -83,6 +83,8 @@ def create_app(config=None):
         # can be dead when the next request picks it up. Test it first, and never keep one longer than 5 min.
         SQLALCHEMY_ENGINE_OPTIONS={"pool_pre_ping": True, "pool_recycle": 300},
         SESSION_COOKIE_SECURE=production,
+        SESSION_COOKIE_NAME="certs_session",
+        SESSION_COOKIE_PATH=env("SESSION_COOKIE_PATH", "/"),
         SESSION_COOKIE_HTTPONLY=True,
         SESSION_COOKIE_SAMESITE="Lax",
         PREFERRED_URL_SCHEME="https" if production else "http",
@@ -120,7 +122,7 @@ def create_app(config=None):
     if not app.config["SECRET_KEY"]:
         app.config["SECRET_KEY"] = "dev-only-not-secret"
 
-    app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1)
+    app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1, x_prefix=1)
 
     db.init_app(app)
     migrate.init_app(app, db, directory=str(Path(__file__).resolve().parents[1] / "migrations"))

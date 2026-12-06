@@ -1,7 +1,8 @@
 from sqlalchemy.exc import SQLAlchemyError
-from flask import Blueprint, current_app, render_template, request, url_for
+from flask import Blueprint, current_app, jsonify, render_template, request, url_for
 
 from .. import jobs, queries
+from ..extensions import csrf, db
 
 bp = Blueprint("main", __name__)
 
@@ -22,33 +23,56 @@ NAV = [
 SETTINGS = ("Settings", "manage.settings", "gear")
 
 
-def _item(label, endpoint, icon, badges):
+def _item(label, endpoint, icon, badges, group=None, active_endpoint=None):
     badge, badge_class = badges.get(label, (None, ""))
     live = endpoint in current_app.view_functions
     return {
-        "label": label, "endpoint": endpoint, "icon": icon,
+        "group": group, "label": label, "icon": icon,
         "url": url_for(endpoint) if live else "#",
-        "active": live and request.endpoint == endpoint,
+        "active": live and active_endpoint == endpoint,
         "badge": badge, "badge_class": badge_class,
     }
 
 
-@bp.app_context_processor
-def nav():
-    """Sidebar data. `badges` maps a label to (count, css class); later tasks fill it in."""
-    badges = {}
+def menu_payload(active_endpoint="__request__") -> dict:
+    """The shell menu (see AGENTS.md, "The menu contract"). Never raises: if the database fails the badges and the
+    summary values are dropped. `active_endpoint` defaults to the current request's; /api/menu passes None."""
+    if active_endpoint == "__request__":
+        active_endpoint = request.endpoint
+    badges, summary = {}, [("Expiring", None, "muted"), ("Expired", None, "muted"), ("Untrusted", None, "muted")]
     try:
-        n = queries.badge_counts(queries.request_now())
+        now = queries.request_now()
+        n = queries.badge_counts(now)
         if n["attention"]:
             badges["Overview"] = (n["attention"], "due")
         if n["watched"]:
             badges["Certificates"] = (n["watched"], "muted")
         if n["untrusted"]:
             badges["Installations"] = (n["untrusted"], "warn")
+        t = queries.overview(now)["tiles"]
+        summary = [("Expiring", t["expiring"], "warn"), ("Expired", t["expired"], "due"),
+                   ("Untrusted", t["untrusted"], "warn")]
     except SQLAlchemyError:
-        pass  # a page must still render when the database is unhappy
-    nav_items = [(g, [_item(*i, badges) for i in items]) for g, items in NAV]
-    return {"nav_items": nav_items, "nav_settings": _item(*SETTINGS, badges)}
+        db.session.rollback()  # a page must still render when the database is unhappy
+    items = [_item(label, endpoint, icon, badges, group, active_endpoint)
+             for group, entries in NAV for label, endpoint, icon in entries]
+    label, endpoint, icon = SETTINGS
+    settings = _item(label, endpoint, icon, {}, None, active_endpoint)
+    for k in ("group", "badge", "badge_class"):
+        settings.pop(k)
+    return {"app": "certs", "items": items, "settings": settings,
+            "summary": [{"label": l, "value": v, "level": lv} for l, v, lv in summary]}
+
+
+@bp.app_context_processor
+def shell_context():
+    return {"shell_menu": menu_payload()}
+
+
+@csrf.exempt
+@bp.get("/api/menu")
+def api_menu():
+    return jsonify(menu_payload(None))
 
 
 @bp.get("/")

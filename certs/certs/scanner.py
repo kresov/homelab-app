@@ -29,7 +29,7 @@ log = logging.getLogger(__name__)
 
 DEFAULT_PORTS = (443, 465, 587, 25, 636, 993, 995, 5001, 8006, 8007, 8443, 9000)
 STARTTLS_SMTP_PORTS = (25, 587)
-EHLO_NAME = "certs.home.vinscak.net"
+EHLO_NAME = "homelab.home.vinscak.net"
 
 SEED_CIDRS = [
     ("10.0.100.0/23", True, None),
@@ -41,7 +41,7 @@ SEED_HOSTS = [
     ("infisical.home.vinscak.net", [443]),
     ("ca.home.vinscak.net", [9000]),
     ("mail.home.vinscak.net", [25, 465, 587, 993]),
-    ("certs.home.vinscak.net", [443]),
+    ("homelab.home.vinscak.net", [443]),
 ]
 
 

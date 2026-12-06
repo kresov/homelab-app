@@ -207,9 +207,12 @@ def test_settings_shows_rule(client):
 
 
 def test_nav_lights_up(client):
+    import json, re
     body = client.get("/").get_data(as_text=True)
+    menu = json.loads(re.search(r'id="shell-menu">(.*?)</script>', body, re.S).group(1))
+    urls = {i["url"] for i in menu["items"]} | {menu["settings"]["url"]}
     for path in ("/installations", "/discovery", "/import", "/activity", "/settings"):
-        assert f'href="{path}"' in body
+        assert path in urls
 
 
 def test_overview_untrusted_endpoint_has_inline_ignore(client, seeded_endpoint):
