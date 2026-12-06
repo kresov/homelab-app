@@ -1,7 +1,7 @@
 """Read models for pages: overview numbers, utilisation, job status."""
 from datetime import datetime
 
-from flask import g
+from flask import has_request_context, request
 
 from . import addrstate, jobs, net
 from .models import Device, IpAddress, Observation, Prefix, VirtualMachine, Vlan, utcnow
@@ -14,22 +14,19 @@ SOURCE_KINDS = [
 
 def request_now() -> datetime:
     """One 'now' per request, so every number on a page agrees."""
-    try:
-        if "now" not in g:
-            g.now = utcnow()
-        return g.now
-    except RuntimeError:  # no app context
+    if not has_request_context():
         return utcnow()
+    return request.environ.setdefault("ipam.now", utcnow())
 
 
 def request_infos(now: datetime) -> list:
-    """All address infos, computed once per request (the sidebar and the page share them)."""
-    try:
-        if "infos" not in g:
-            g.infos = addrstate.all_infos(now)
-        return g.infos
-    except RuntimeError:
+    """All address infos, computed once per request (the sidebar and the page share them).
+    Kept on the request, not on `g`: an app context can outlive a request (CLI, tests)."""
+    if not has_request_context():
         return addrstate.all_infos(now)
+    if "ipam.infos" not in request.environ:
+        request.environ["ipam.infos"] = addrstate.all_infos(now)
+    return request.environ["ipam.infos"]
 
 
 def in_use_hosts(infos) -> set[str]:
