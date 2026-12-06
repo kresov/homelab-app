@@ -1,6 +1,8 @@
 from flask import Blueprint, current_app, render_template, request, url_for
 from sqlalchemy.exc import SQLAlchemyError
 
+from ..extensions import db
+
 bp = Blueprint("main", __name__)
 
 # (group, [(label, endpoint, icon)]). Endpoints that don't exist yet link to "#".
@@ -30,13 +32,13 @@ NAV = [
 SETTINGS = ("API", "api.schema", "code")
 
 
-def _item(label, endpoint, icon, badges):
+def _item(label, endpoint, icon, badges, group=None, active_endpoint=None):
     badge, badge_class = badges.get(label, (None, ""))
     live = endpoint in current_app.view_functions
     return {
-        "label": label, "endpoint": endpoint, "icon": icon,
+        "group": group, "label": label, "icon": icon,
         "url": url_for(endpoint) if live else "#",
-        "active": live and request.endpoint == endpoint,
+        "active": live and active_endpoint == endpoint,
         "badge": badge, "badge_class": badge_class,
     }
 
@@ -62,15 +64,39 @@ def badge_counts() -> dict:
     return badges
 
 
-@bp.app_context_processor
-def nav():
-    badges = {}
+def menu_payload(active_endpoint="__request__", with_summary=False) -> dict:
+    """The shell menu (see AGENTS.md, "The menu contract"). Never raises: if the database fails the badges and the
+    summary are dropped. `active_endpoint` defaults to the current request's; /api/menu passes None. Only /api/menu
+    asks for the summary: the overview runs the address-state queue, which pages embedding the menu shouldn't pay for."""
+    if active_endpoint == "__request__":
+        active_endpoint = request.endpoint
+    badges, summary = {}, []
     try:
         badges = badge_counts()
+        if with_summary:
+            from .. import queries
+
+            t = queries.overview(queries.request_now())["tiles"]
+            queue = t["seen"] + t["conflicts"] + t["stale"]
+            summary = [{"label": "Queue", "value": queue, "level": "due" if t["conflicts"] else "warn"},
+                       {"label": "Conflicts", "value": t["conflicts"], "level": "due"},
+                       {"label": "Not in docs", "value": t["not_in_docs"], "level": "muted"}]
     except SQLAlchemyError:
-        pass  # a page must still render when the database is unhappy
-    nav_items = [(g, [_item(*i, badges) for i in items]) for g, items in NAV]
-    return {"nav_items": nav_items, "nav_settings": _item(*SETTINGS, badges), "view_functions": current_app.view_functions}
+        db.session.rollback()  # a page must still render when the database is unhappy
+        if with_summary:
+            summary = [{"label": l, "value": None, "level": "muted"} for l in ("Queue", "Conflicts", "Not in docs")]
+    items = [_item(label, endpoint, icon, badges, group, active_endpoint)
+             for group, entries in NAV for label, endpoint, icon in entries]
+    label, endpoint, icon = SETTINGS
+    settings = _item(label, endpoint, icon, {}, None, active_endpoint)
+    for k in ("group", "badge", "badge_class"):
+        settings.pop(k)
+    return {"app": "ipam", "items": items, "settings": settings, "summary": summary}
+
+
+@bp.app_context_processor
+def shell_context():
+    return {"shell_menu": menu_payload(), "view_functions": current_app.view_functions}
 
 
 @bp.get("/")

@@ -389,6 +389,14 @@ def lookup():
     return jsonify({"query": q, "matches": [S.addr_info(addrstate.info(h, now)) for h in hosts]})
 
 
+@bp.get("/menu")
+def menu():
+    """The shell sidebar's data (summary included). Open, like the other reads; not part of the NetBox-like schema."""
+    from .main import menu_payload
+
+    return jsonify(menu_payload(None, with_summary=True))
+
+
 # ------------------------------------------------------------------ schema
 def _op(summary, params=(), body=None, auth=False):
     op = {"summary": summary, "parameters": [{"name": n, "in": "query", "schema": {"type": "string"}} for n in params],

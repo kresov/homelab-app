@@ -8,18 +8,6 @@
     if (t.classList.contains("ok")) setTimeout(() => t.remove(), 6000);
   });
 
-  // dark / light skin: remembered per browser (the page sets it before paint, see base.html)
-  $$("[data-theme-toggle]").forEach((b) => b.addEventListener("click", () => {
-    const next = document.documentElement.getAttribute("data-mode") === "light" ? "dark" : "light";
-    document.documentElement.setAttribute("data-mode", next);
-    try { localStorage.setItem("ipam-mode", next); } catch (e) { /* private window: just this page */ }
-  }));
-
-  // small screens: the sidebar is a drawer
-  $$("[data-nav-toggle]").forEach((b) => b.addEventListener("click", () => document.body.classList.toggle("nav-open")));
-  $$("[data-nav-close]").forEach((b) => b.addEventListener("click", () => document.body.classList.remove("nav-open")));
-  document.addEventListener("keydown", (ev) => { if (ev.key === "Escape") document.body.classList.remove("nav-open"); });
-
   // lists: the Columns picker hides table columns, remembered per browser and per list
   const colBox = document.querySelector("[data-columns]");
   if (colBox) {
@@ -40,13 +28,14 @@
   }
 
   // prefix map: a cell click loads that address's card beside the map
+  const root = document.querySelector('meta[name="app-root"]')?.content || "";
   const card = document.getElementById("addr-card");
   $$(".map .cell:not([disabled])").forEach((cell) => cell.addEventListener("click", async () => {
     $$(".map .cell.on").forEach((c) => c.classList.remove("on"));
     cell.classList.add("on");
     if (!card) return;
     try {
-      const r = await fetch(`/addr/${cell.dataset.host}?fragment=1`, { headers: { "X-Requested-With": "fetch" } });
+      const r = await fetch(`${root}/addr/${cell.dataset.host}?fragment=1`, { headers: { "X-Requested-With": "fetch" } });
       card.innerHTML = r.ok ? await r.text() : `<p class="muted">Couldn't load ${cell.dataset.host}.</p>`;
     } catch (e) { card.innerHTML = `<p class="muted">Couldn't load ${cell.dataset.host}.</p>`; }
   }));
