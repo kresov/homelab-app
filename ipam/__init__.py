@@ -84,6 +84,7 @@ def create_app(config=None):
         GAIA_URL=env("GAIA_URL", "https://10.0.100.1"),
         GAIA_USER=env("GAIA_USER", "ipam"),
         GAIA_PASSWORD=_secret("GAIA_PASSWORD"),
+        GAIA_ARP_COMMAND=env("GAIA_ARP_COMMAND", "show-arp"),
         # sweep
         SWEEP_CONCURRENCY=int(env("SWEEP_CONCURRENCY", "32")),
         SWEEP_TIMEOUT=float(env("SWEEP_TIMEOUT", "1")),
