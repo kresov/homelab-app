@@ -44,11 +44,11 @@ pveum acl modify / --users ipam@pve --roles IPAMAudit
 pveum user token add ipam@pve ipam --privsep 0      # prints the secret once: that's ipam_proxmox_token
 ```
 
-Done 2026-12-06 on the PVE 9.1 cluster (users are cluster-wide); the secret is in Infisical as `Proxmox_IPAM_token`. The token ID is `ipam@pve!ipam` (set in `ipam.yml`). Guest IPs come from the QEMU guest agent and the LXC interfaces. A VM without the agent shows its MAC and VLAN only.
+Done 2026-12-06 on the PVE 9.1 cluster (users are cluster-wide); the secret is in Infisical as `/API_Keys/PROXMOX_IPAM_TOKEN`. The token ID is `ipam@pve!ipam` (set in `ipam.yml`). Guest IPs come from the QEMU guest agent and the LXC interfaces. A VM without the agent shows its MAC and VLAN only.
 
 ### 4. gw-3600 ARP user (read-only)
 
-In clish on gw-3600, as admin. The role needs `expert_api_arp`, which is what the Gaia REST API checks for `show-arp`; plain `arp` covers only clish and the portal. To list feature names, press TAB after `readonly-features`. Done 2026-12-06; the password is in Infisical as `Gaia_IPAM_password`:
+In clish on gw-3600, as admin. The role needs `expert_api_arp`, which is what the Gaia REST API checks for `show-arp`; plain `arp` covers only clish and the portal. To list feature names, press TAB after `readonly-features`. Done 2026-12-06; the password is in Infisical as `/Passwords/GAIA_IPAM_PASSWORD`:
 
 ```
 add rba role ipamRO domain-type System readonly-features arp,expert_api_arp
