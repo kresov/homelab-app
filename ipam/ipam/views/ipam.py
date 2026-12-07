@@ -222,7 +222,9 @@ def addresses():
     return render(ListSpec(
         title="IP addresses", endpoint="ipam.addresses", lede="Every claimed address: from assets.md and reserved here.",
         rows=lambda: IpAddress.query.order_by(IpAddress.host_int).all(), actions=actions,
-        search=lambda a: f"{a.address} {a.owner_name} {a.dns_name} {a.description} {(a.interface.mac or '') if a.interface else ''}",
+        # the address, who has it (device / VM name, DNS name) and the MAC; not the free-text description, so "25"
+        # finds .25 and anything named *25*, not every row that mentions a date
+        search=lambda a: f"{a.address} {a.owner_name} {a.dns_name} {(a.interface.mac or '') if a.interface else ''}",
         filters=[Filter("vlan", "VLAN", vlan_opts, lambda a, v: str(vid_of(a)) == v),
                  Filter("state", "State", STATE_OPTS, lambda a, v: state(a) == v),
                  Filter("status", "Status", STATUS_OPTS, lambda a, v: a.status == v),

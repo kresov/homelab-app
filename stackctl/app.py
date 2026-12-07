@@ -792,12 +792,15 @@ def parse_request(*fields):
     return values, None
 
 
-VIEWS = (("all", "All clusters"), ("internal", "Internal"), ("dmz", "DMZ"))
+# (view, sidebar label, sidebar icon, page title). "overview" is both clusters at a glance (nodes, what needs
+# attention, busiest stacks); internal and dmz are one cluster's nodes and full stack list.
+VIEWS = (("overview", "Overview", "overview", "Overview"), ("internal", "Internal", "internal", "docker-internal"),
+         ("dmz", "DMZ", "dmz", "docker-dmz"))
 
 
 def menu_payload(active_view):
     """The shell menu (see AGENTS.md, "The menu contract"). active_view is
-    all | internal | dmz, or None for /api/menu. Pages embed it with an empty
+    overview | internal | dmz, or None for /api/menu. Pages embed it with an empty
     summary and no badges so rendering never waits on Docker; only GET /api/menu
     reads the stacks cache for both clusters. Never raises."""
     summary, badges = [], {}
@@ -807,10 +810,10 @@ def menu_payload(active_view):
         except Exception:  # the menu must never 500
             summary, badges = [], {}
     items = []
-    for view, label in VIEWS:
+    for view, label, icon, _title in VIEWS:
         n = badges.get(view)
         items.append({"group": None, "label": label, "url": url_for("view_page", view=view),
-                      "icon": view, "active": view == active_view,
+                      "icon": icon, "active": view == active_view,
                       "badge": n or None, "badge_class": "due" if n else ""})
     return {"app": "docker", "items": items, "settings": None, "summary": summary}
 
@@ -835,18 +838,19 @@ def _menu_summary():
         badges[c] = sum(1 for s in rows for svc in s.get("services", [])
                         if svc.get("Desired", 0) > 0 and svc.get("Running") != svc.get("Desired"))
         bad += badges[c]
-    badges["all"] = bad
+    badges["overview"] = bad
     summary = [{"label": "Stacks", "value": stacks, "level": "ok"},
                {"label": "Unhealthy", "value": bad, "level": "due" if bad else "ok"}]
     summary += [{"label": f"{c} unreachable", "value": "!", "level": "warn"} for c in unreachable]
     return summary, badges
 
 
-@app.route("/", defaults={"view": "all"})
+@app.route("/", defaults={"view": "overview"})
 @app.route("/internal", defaults={"view": "internal"})
 @app.route("/dmz", defaults={"view": "dmz"})
 def view_page(view):
-    return render_template("index.html", clusters=CLUSTERS, view=view, shell_menu=menu_payload(view))
+    title = next(t for v, _l, _i, t in VIEWS if v == view)
+    return render_template("index.html", clusters=CLUSTERS, view=view, page_title=title, shell_menu=menu_payload(view))
 
 
 @app.route("/api/menu")

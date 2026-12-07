@@ -290,7 +290,7 @@ def test_quick_find(client, seeded):
     b = ok(client.get("/find?q=gw-3600"))
     assert b.count('href="/addr/') >= 8
     assert "Nothing matches" in ok(client.get("/find?q=zzznothing"))
-    assert 'class="quickfind"' in ok(client.get("/"))
+    assert 'class="topbar-search quickfind"' in ok(client.get("/"))
 
 
 def test_queue_buttons_return_under_prefix(client, app):
@@ -298,3 +298,47 @@ def test_queue_buttons_return_under_prefix(client, app):
     seen("10.0.20.98")
     html = ok(client.get("/queue?tab=seen", environ_base={"HTTP_X_FORWARDED_PREFIX": "/ipam"}))
     assert 'name="next" value="/ipam/queue?tab=seen"' in html
+
+
+def test_shared_vip_with_two_macs_leaves_the_conflict_tab(client, app):
+    # a keepalived VIP claimed by three nodes, seen with two MACs as it moves between them
+    vlan(100, "10.0.100.0/23")
+    for n in ("docker-01", "docker-02", "docker-03"):
+        claim("10.0.100.40", "10.0.100.0/23", owner=n)
+    seen("10.0.100.40", source="arp", mac="00:50:56:89:c0:a9")
+    seen("10.0.100.40", source="sweep", mac="b6:20:5a:0d:03:31")
+    assert 'href="/addr/10.0.100.40"' in ok(client.get("/queue?tab=conflict"))
+    r = client.post("/queue/10.0.100.40/triage", data={"state": "shared", "next": "/queue?tab=conflict"}, follow_redirects=True)
+    b = ok(r)
+    assert 'href="/addr/10.0.100.40"' not in b and "10.0.100.40: shared." in b
+    assert 'href="/addr/10.0.100.40"' in ok(client.get("/queue?tab=ignored"))
+
+
+def test_triage_that_leaves_a_conflict_says_so(client, app):
+    # documented MAC on both claims, a third MAC on the wire: still a conflict after "shared"
+    vlan(100, "10.0.100.0/23")
+    claim("10.0.100.50", "10.0.100.0/23", owner="a", mac="aa:aa:aa:aa:aa:aa")
+    claim("10.0.100.50", "10.0.100.0/23", owner="b", mac="bb:bb:bb:bb:bb:bb")
+    seen("10.0.100.50", source="arp", mac="cc:cc:cc:cc:cc:cc")
+    r = client.post("/queue/10.0.100.50/triage", data={"state": "shared", "next": "/queue?tab=conflict"}, follow_redirects=True)
+    b = ok(r)
+    assert "still a conflict" in b and "isn&#39;t the documented" in b
+
+
+def test_queue_table_is_not_nested_or_nowrap(client, seeded):
+    b = ok(client.get("/queue?tab=conflict"))
+    assert '<table class="list queue">' in b and 'class="actions"' in b and "white-space:nowrap" not in b
+    assert '<section class="card"><div class="table-scroll">' not in b
+
+
+def test_list_search_is_live(client, seeded):
+    b = ok(client.get("/ip-addresses"))
+    assert "data-live" in b and "data-results" in b
+    narrowed = ok(client.get("/ip-addresses?q=10.0.100.92"))
+    assert "10.0.100.92" in narrowed and "search: 10.0.100.92" in narrowed
+    assert narrowed.count("<tr") < b.count("<tr")
+
+
+def test_overview_sources_strip_has_labels(client, seeded):
+    b = ok(client.get("/"))
+    assert "Data sources · last run" in b and "gw-3600 ARP" in b and 'class="pulse stacked"' in b

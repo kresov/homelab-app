@@ -42,8 +42,8 @@ def test_dmz_view_route(client):
     assert 'data-view="dmz"' in html and '<meta name="app-root" content="/docker">' in html
 
 
-def test_all_and_internal_views(client):
-    assert 'data-view="all"' in client.get("/").get_data(as_text=True)
+def test_overview_and_internal_views(client):
+    assert 'data-view="overview"' in client.get("/").get_data(as_text=True)
     assert 'data-view="internal"' in client.get("/internal").get_data(as_text=True)
 
 
@@ -54,7 +54,8 @@ def test_embedded_menu_has_empty_summary(client):
     m = json.loads(raw.replace("\u0026", "&"))
     assert m["app"] == "docker" and m["summary"] == [] and m["settings"] is None
     assert [i["active"] for i in m["items"]] == [False, True, False]
-    assert [i["icon"] for i in m["items"]] == ["all", "internal", "dmz"]
+    assert [i["icon"] for i in m["items"]] == ["overview", "internal", "dmz"]
+    assert [i["label"] for i in m["items"]] == ["Overview", "Internal", "DMZ"]
 
 
 def test_menu_summary(client, monkeypatch):

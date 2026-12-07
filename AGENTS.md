@@ -8,12 +8,14 @@ Stack files, Traefik routing (`proxy-int/dynamic/*.yml`) and the deploy workflow
 
 | Folder | What it is | Image |
 |---|---|---|
-| `shell/` | The shell: Flask app, `apps.yml` registry, `static/shell.js`, `shell.css`, fonts, overview page | `127.0.0.1:5000/homelab-shell` |
+| `shell/` | The shell: Flask app, `apps.yml` registry, `static/shell.js`, `shell.css`, fonts, and the dashboard at `/` (app cards, Docker node widgets, the launcher of every homelab web UI with a live up/down check, moved in from the old `dashboard` stack: `launcher.py`, `static/dashboard.js`, `static/icons/`) | `127.0.0.1:5000/homelab-shell` |
 | `stackctl/` | Docker stack control UI, served under `/docker` (from homelab-docker `stackctl/app`, history kept) | `127.0.0.1:5000/stackctl` |
 | `certs/` | Certificate dashboard on step-ca, served under `/certs` (from `certs/app`, history kept) | `127.0.0.1:5000/certs` |
 | `ipam/` | IP address management, served under `/ipam` (from `ipam/app`, history kept) | `127.0.0.1:5000/ipam` |
 
-The shell owns `/` and `/shell/...`. Prefixes are exactly `/docker`, `/certs`, `/ipam`. No login.
+The shell owns `/` and `/shell/...` (`/shell/api/status` is the launcher's probe results). Prefixes are exactly `/docker`, `/certs`, `/ipam`. No login.
+
+The sidebar: Dashboard first, then one row per app. A row expands the app's pages in place (the current app's from the page's embedded menu, the others' from `<prefix>api/menu` on first open); which apps are open is kept in `localStorage["homelab-nav-open"]`.
 
 ## The menu contract
 
@@ -38,11 +40,13 @@ Each app builds one dict with `menu_payload() -> dict`. It embeds the dict in ev
 <body data-shell-app="certs">
   <script type="application/json" id="shell-menu">{{ shell_menu|tojson }}</script>
   <div class="shell"><aside id="shell-side"></aside><div class="shell-scrim" data-shell-close></div>
-    <div class="main"><header class="topbar"><button class="icon-btn" data-shell-toggle aria-label="Menu">&#9776;</button> ...app's own crumbs, quick-find, job status...</header>
+    <div class="main"><header class="topbar"><button class="icon-btn" data-shell-toggle aria-label="Menu">&#9776;</button>
+      <div class="crumbs"><a href="...">App</a> / Group / <b>Page</b></div>
+      <div class="topbar-tools"><form class="topbar-search">...<kbd>/</kbd></form> ...job status...</div></header>
       <main class="page">...</main></div></div></body>
 ```
 
-The topbar stays the app's own. The shell provides only the `data-shell-toggle` behaviour. `/shell/*` is served with `Cache-Control: no-cache` and an ETag. One dark/light key for every app: `localStorage["homelab-mode"]`. Session cookies: `certs_session` (path `/certs`), `ipam_session` (path `/ipam`).
+The topbar's look and layout come from `shell.css` (`.shell .topbar`, `.crumbs`, `.topbar-tools`, `.topbar-search`), so it is the same in every app; apps add controls, not topbar CSS. The shell also provides the `data-shell-toggle` behaviour and `/` to focus `.topbar-search input`. Docker node cards are drawn by `shell.js` (`window.homelabNodeCard`), on stackctl's pages and on the dashboard. `/shell/*` is served with `Cache-Control: no-cache` and an ETag. One theme key for every app: `localStorage["homelab-mode"]` = `light` or `dark`, absent = auto (follow the system); the switch is in the sidebar foot. Session cookies: `certs_session` (path `/certs`), `ipam_session` (path `/ipam`).
 
 ## Build
 

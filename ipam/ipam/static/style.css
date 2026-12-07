@@ -32,10 +32,7 @@ small.sub, .sub { display: block; color: var(--muted); font-size: 12.5px; }
 .dot.warn { background: var(--warn); }
 
 .main { min-width: 0; }
-.topbar { position: sticky; top: 0; z-index: 20; display: flex; align-items: center; gap: 12px; padding: 12px 32px;
-          background: color-mix(in srgb, var(--bg) 88%, transparent); backdrop-filter: blur(10px); border-bottom: 1px solid var(--line); }
-.crumbs { font-size: 13px; color: var(--muted); }
-.crumbs b { color: var(--ink); font-weight: 600; }
+/* the topbar itself (.topbar, .crumbs, .topbar-search) is styled by /shell/shell.css, the same in every app */
 .top-search { margin-left: auto; }
 .top-search input { width: 260px; max-width: 42vw; }
 .pager { display: flex; gap: 12px; align-items: center; justify-content: center; margin: 14px 0; font-size: 13px; }
@@ -277,7 +274,6 @@ td.due, span.due { color: var(--error); }
   .pulse > :nth-child(n+3) { border-top: 1px solid var(--line); }
 }
 @media (max-width: 900px) {
-  .topbar { padding: 8px 16px; }
   .grid2, .grid2.wide-left, .editor, .settings { grid-template-columns: 1fr; }
   
   .kpis.six { grid-template-columns: 1fr 1fr; }
@@ -328,7 +324,41 @@ details > summary.muted { cursor: pointer; margin: 8px 0; font-size: 13px; }
 .grid3 > .card { margin-top: 0; }
 @media (max-width: 1100px) { .grid3 { grid-template-columns: 1fr; } }
 
-table.list.compact th, table.list.compact td { padding: 4px 6px; font-size: 12.5px; white-space: nowrap; }
+table.list.compact th, table.list.compact td { padding: 6px 8px; font-size: 12.5px; }
+table.list.compact th { white-space: nowrap; }
+table.list td.mono, table.list td.date { white-space: nowrap; }
+
+/* a table inside a card is part of the card: no second frame, shadow or rounded corners */
+.card table.list { border: 0; border-radius: 0; box-shadow: none; background: transparent; }
+.card table.list th { background: transparent; }
+.card table.list tbody tr:hover td { background: color-mix(in srgb, var(--surface-2) 45%, transparent); }
+.card table.list th:first-child, .card table.list td:first-child { padding-left: 0; }
+.card table.list th:last-child, .card table.list td:last-child { padding-right: 0; }
+
+/* long text in a cell wraps instead of pushing the table wider than the page */
+table.list td.wrap, table.list td.log, table.list td.why { white-space: normal; overflow-wrap: anywhere; }
+table.list.runs td.log { width: 100%; }
+
+/* discovery queue: room around each row, actions wrap under each other instead of widening the table */
+table.list.queue td { padding: 12px 14px; }
+table.list.queue td.why { min-width: 200px; }
+table.list.queue td.actions { width: 1%; min-width: 180px; }
+table.list.queue td.actions .actions-row, table.list.queue td.actions .inline-form { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; }
+table.list.queue td.actions > * + * { margin-top: 6px; }
+table.list.queue td.actions .btn { margin: 0; }
+table.list.queue td.actions input.note { width: 150px; padding: 4px 8px; font-size: 12.5px; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+/* overview: data sources, label above the time so neither gets cut off */
+.sources-strip { margin-top: 24px; }
+.sources-strip .card-head h2 { margin: 0 0 10px; }
+.pulse.stacked { grid-auto-flow: row; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); margin-top: 0; }
+.pulse.stacked > a, .pulse.stacked > div { flex-direction: column; align-items: flex-start; justify-content: flex-start; gap: 3px;
+  border-left: 0; box-shadow: inset 1px 0 var(--line); }
+.pulse.stacked .label { display: flex; align-items: center; gap: 7px; white-space: normal; color: var(--ink); font-weight: 600; }
+.pulse.stacked .value.small { font-size: 12.5px; font-weight: 500; color: var(--muted); white-space: normal; }
+.pulse.stacked .is-warn .value { color: var(--warn); }
+.pulse.stacked .is-due .value { color: var(--error); }
 
 /* ---------- certs additions (from the mockup) ---------- */
 .src { display: inline-grid; place-items: center; min-width: 18px; height: 18px; padding: 0 4px; border-radius: 5px;
@@ -394,6 +424,4 @@ tr.avail td { color: var(--muted); font-size: 12.5px; background: var(--surface-
 .head-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .head-actions .inline-form { margin-top: 0; }
 
-/* top-bar quick-find */
-.topbar .quickfind { margin-left: auto; }
-.topbar .quickfind input { width: 240px; max-width: 46vw; padding: 6px 10px; font-size: 13px; }
+

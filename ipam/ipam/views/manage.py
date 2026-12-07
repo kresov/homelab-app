@@ -434,7 +434,12 @@ def triage(host):
     t.state, t.note, t.until = state, (request.form.get("note") or "").strip(), until
     db.session.add(t)
     db.session.commit()
-    flash(f"{host}: {state.replace('-', ' ')}.", "ok")
+    info = addrstate.info(host, queries.request_now())
+    if info.state == "conflict":
+        # say so, or the button looks like it did nothing: the row stays in the conflict tab
+        flash(f"{host}: marked {state.replace('-', ' ')}, but it is still a conflict: {'; '.join(info.reasons)}.", "warn")
+    else:
+        flash(f"{host}: {state.replace('-', ' ')}.", "ok")
     return redirect(_next(url_for("manage.queue")))
 
 

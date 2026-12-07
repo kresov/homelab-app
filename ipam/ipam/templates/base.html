@@ -25,11 +25,14 @@
   <div class="main">
     <header class="topbar">
       <button type="button" class="icon-btn" data-shell-toggle aria-label="Menu">☰</button>
-      <div class="crumbs">{% if nav_here.group %}{{ nav_here.group }} / {% endif %}<b>{{ nav_here.label or self.title() }}</b></div>
-      <form class="quickfind" action="{{ url_for('ipam.find') }}" method="get" role="search">
-        <input type="search" name="q" value="{{ request.args.get('q', '') if request.endpoint == 'ipam.find' else '' }}" placeholder="Find IP, name or MAC" aria-label="Find an IP, name or MAC" accesskey="k">
-      </form>
-      {% block job_status %}{% endblock %}
+      <div class="crumbs"><a href="{{ url_for('main.overview') }}">IPAM</a> / {% if nav_here.group and nav_here.group != 'IPAM' %}{{ nav_here.group }} / {% endif %}<b>{{ nav_here.label or self.title() }}</b></div>
+      <div class="topbar-tools">
+        <form class="topbar-search quickfind" action="{{ url_for('ipam.find') }}" method="get" role="search">
+          <input type="search" name="q" value="{{ request.args.get('q', '') if request.endpoint == 'ipam.find' else '' }}" placeholder="Find IP, name or MAC" aria-label="Find an IP, name or MAC" accesskey="k">
+          <kbd aria-hidden="true">/</kbd>
+        </form>
+        {% block job_status %}{% endblock %}
+      </div>
     </header>
     <main class="page">
       {% with messages = get_flashed_messages(with_categories=true) %}

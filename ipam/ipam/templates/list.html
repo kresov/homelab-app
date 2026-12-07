@@ -9,8 +9,8 @@
   </div>
 </div>
 
-<form class="filters" method="get" action="{{ url_for(spec.endpoint) }}">
-  <input type="search" name="q" value="{{ f.q or '' }}" placeholder="Search…">
+<form class="filters" method="get" action="{{ url_for(spec.endpoint) }}" data-live>
+  <input type="search" name="q" value="{{ f.q or '' }}" placeholder="Search… (filters as you type)" aria-label="Search this list" autocomplete="off" spellcheck="false">
   {% for flt in spec.filters %}
   <select name="{{ flt.name }}" aria-label="{{ flt.label }}"><option value="">{{ flt.label }}: any</option>{% for v, n in flt.options %}<option value="{{ v }}" {{ 'selected' if active.get(flt.name) == v }}>{{ n }}</option>{% endfor %}</select>
   {% endfor %}
@@ -24,6 +24,7 @@
   </details>
   {% endif %}
 </form>
+<div data-results aria-live="polite">
 {% if chips %}
 <p class="small muted" style="margin:-4px 0 10px">Filters:
   {% for text, url in chips %}<a class="chip" href="{{ url }}" title="Remove">{{ text }} ✕</a> {% endfor %}
@@ -52,5 +53,6 @@
   {% if page > 1 %}<a class="btn small" href="{{ url_with(page=page - 1) }}">← Previous</a>{% endif %}
   <span class="muted">{{ first }}–{{ last }} of {{ total }}</span>
   {% if page < pages %}<a class="btn small" href="{{ url_with(page=page + 1) }}">Next →</a>{% endif %}
+</div>
 </div>
 {% endblock %}

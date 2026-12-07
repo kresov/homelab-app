@@ -32,10 +32,7 @@ small.sub, .sub { display: block; color: var(--muted); font-size: 12.5px; }
 .dot.warn { background: var(--warn); }
 
 .main { min-width: 0; }
-.topbar { position: sticky; top: 0; z-index: 20; display: flex; align-items: center; gap: 12px; padding: 12px 32px;
-          background: color-mix(in srgb, var(--bg) 88%, transparent); backdrop-filter: blur(10px); border-bottom: 1px solid var(--line); }
-.crumbs { font-size: 13px; color: var(--muted); }
-.crumbs b { color: var(--ink); font-weight: 600; }
+/* the topbar itself (.topbar, .crumbs, .topbar-search) is styled by /shell/shell.css, the same in every app */
 .top-search { margin-left: auto; }
 .top-search input { width: 260px; max-width: 42vw; }
 .pager { display: flex; gap: 12px; align-items: center; justify-content: center; margin: 14px 0; font-size: 13px; }
@@ -277,7 +274,6 @@ td.due, span.due { color: var(--error); }
   .pulse > :nth-child(n+3) { border-top: 1px solid var(--line); }
 }
 @media (max-width: 900px) {
-  .topbar { padding: 8px 16px; }
   .grid2, .grid2.wide-left, .editor, .settings { grid-template-columns: 1fr; }
   
   .kpis.six { grid-template-columns: 1fr 1fr; }

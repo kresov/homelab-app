@@ -13,4 +13,5 @@ ENV PYTHONUNBUFFERED=1 \
     TZ=Europe/Zagreb
 USER 10001
 EXPOSE 8000
-CMD ["gunicorn", "--bind", "0.0.0.0:8000", "--workers", "2", "wsgi:app"]
+# one worker, so the launcher has one status checker thread (homelab_shell/launcher.py); threads serve the requests
+CMD ["gunicorn", "--bind", "0.0.0.0:8000", "--workers", "1", "--threads", "8", "wsgi:app"]

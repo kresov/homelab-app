@@ -17,9 +17,87 @@ def test_unknown_path_is_json_404(client):
     assert r.status_code == 404 and r.json == {"error": "not found"}
 
 
-def test_overview_loads_shell(client):
+def test_dashboard_loads_shell(client):
     html = client.get("/").get_data(as_text=True)
     assert 'src="/shell/shell.js"' in html and 'data-shell-app="home"' in html
+    assert 'src="/shell/dashboard.js"' in html and 'id="shell-overview"' in html
+
+
+def test_dashboard_has_launcher_and_docker_nodes(client):
+    from homelab_shell import launcher
+    html = client.get("/").get_data(as_text=True)
+    assert html.count('class="tile-cell"') == len(launcher.APPS)
+    assert 'data-cluster="internal"' in html and 'data-cluster="dmz"' in html
+    assert "/shell/icons/proxmox.svg" in html
+
+
+def test_launcher_ids_are_unique_and_sections_known():
+    from homelab_shell import launcher
+    ids = [a["id"] for a in launcher.APPS]
+    assert len(ids) == len(set(ids))
+    assert {a["sec"] for a in launcher.APPS} <= {k for k, _ in launcher.SECTIONS}
+
+
+def test_launcher_logos_exist():
+    from pathlib import Path
+    from homelab_shell import launcher
+    icons = Path(launcher.__file__).parent / "static" / "icons"
+    for a in launcher.APPS:
+        if a["logo"]:
+            assert (icons / a["logo"]).is_file(), a["logo"]
+
+
+def test_status_json(client):
+    r = client.get("/shell/api/status")
+    assert r.status_code == 200 and r.headers["Cache-Control"] == "no-store"
+    assert set(r.json) == {"checked", "every", "apps"}
+
+
+def test_icons_served_as_svg_with_csp(client):
+    r = client.get("/shell/icons/grafana.svg")
+    assert r.status_code == 200 and r.mimetype == "image/svg+xml" and "sandbox" in r.headers["Content-Security-Policy"]
+    assert client.get("/shell/icons/app.py").status_code == 404
+
+
+def test_dashboard_js_served(client):
+    r = client.get("/shell/dashboard.js")
+    assert r.status_code == 200 and r.mimetype == "text/javascript" and r.headers["Cache-Control"] == "no-cache"
+
+
+def test_probe_reads_status_codes():
+    import io
+    import urllib.error
+    from homelab_shell import launcher
+
+    class Opener:
+        def __init__(self, exc=None, status=200):
+            self.exc, self.status = exc, status
+
+        def open(self, req, timeout):
+            if self.exc:
+                raise self.exc
+            outer = self
+
+            class R(io.BytesIO):
+                status = outer.status
+
+                def __enter__(self):
+                    return self
+
+                def __exit__(self, *a):
+                    return False
+            return R(b"ok")
+
+    app = {"id": "x", "url": "https://x"}
+    assert launcher.probe(app, Opener())[1]["state"] == "up"
+    e = urllib.error.HTTPError("https://x", 502, "bad", {}, io.BytesIO(b""))
+    assert launcher.probe(app, Opener(exc=e))[1]["state"] == "down"
+    e = urllib.error.HTTPError("https://x", 401, "auth", {}, io.BytesIO(b""))
+    assert launcher.probe(app, Opener(exc=e))[1]["state"] == "up"
+    e = urllib.error.HTTPError("https://x", 404, "nf", {}, io.BytesIO(b"404 page not found"))
+    assert launcher.probe(app, Opener(exc=e))[1]["state"] == "down"
+    assert launcher.probe(app, Opener(exc=OSError("refused")))[1]["state"] == "down"
+    assert launcher.probe({**app, "probe": False})[1]["state"] == "unknown"
 
 
 def test_healthz(client):

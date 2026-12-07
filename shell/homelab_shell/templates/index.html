@@ -4,10 +4,11 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="dark light">
-  <title>homelab</title>
-  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%23d62a2f'/><text x='16' y='21' font-size='11' font-weight='800' text-anchor='middle' fill='white' font-family='system-ui'>HL</text></svg>">
+  <title>Dashboard · homelab</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%23e03b3f'/><text x='16' y='21' font-size='11' font-weight='800' text-anchor='middle' fill='white' font-family='system-ui'>HL</text></svg>">
   <link rel="stylesheet" href="/shell/shell.css">
   <script src="/shell/shell.js"></script>
+  <script src="/shell/dashboard.js" defer></script>
 </head>
 <body class="shell-home" data-shell-app="home">
 <div class="shell">
@@ -16,16 +17,86 @@
   <div class="main">
     <header class="topbar">
       <button type="button" class="icon-btn" data-shell-toggle aria-label="Menu" aria-controls="shell-side">&#9776;</button>
-      <div class="crumbs"><b>Overview</b></div>
+      <div class="crumbs"><b>Dashboard</b></div>
+      <div class="topbar-tools">
+        <label class="topbar-search">
+          <input id="q" type="search" placeholder="Search apps, hosts, VLANs" autocomplete="off" spellcheck="false" aria-label="Search apps">
+          <kbd aria-hidden="true">/</kbd>
+        </label>
+      </div>
     </header>
     <main class="page">
       <div class="page-head">
-        <h1>homelab</h1>
-        <p class="lede">Every app at a glance. Pick one in the sidebar or click a card.</p>
+        <div><h1>Dashboard</h1><p class="lede" id="when">&nbsp;</p></div>
       </div>
-      <div class="kpis" id="shell-overview">
-        {% for a in apps %}<a class="kpi shell-card" href="{{ a.prefix }}"><span class="label"><span>{{ a.label }}</span></span><span class="meta">loading…</span></a>{% endfor %}
-      </div>
+
+      <section class="sec" id="sec-apps" aria-labelledby="h-apps">
+        <div class="sec-head"><h2 id="h-apps">Homelab apps</h2></div>
+        <div class="kpis" id="shell-overview">
+          {% for a in apps %}<a class="kpi shell-card" href="{{ a.prefix }}"><span class="label"><span>{{ a.label }}</span></span><span class="meta">loading…</span></a>{% endfor %}
+        </div>
+      </section>
+
+      <section class="sec" id="sec-docker" aria-labelledby="h-docker">
+        <div class="sec-head"><h2 id="h-docker">Docker nodes</h2><a href="/docker/">Docker overview →</a></div>
+        <div class="clusters">
+          <div class="cluster" data-cluster="internal">
+            <div class="cluster-title"><span class="cdot"></span><b>docker-internal</b><span class="cmeta"></span><a href="/docker/internal">Stacks →</a></div>
+            <div class="hl-nodes"><div class="note">Loading nodes…</div></div>
+          </div>
+          <div class="cluster" data-cluster="dmz">
+            <div class="cluster-title"><span class="cdot dmz"></span><b>docker-dmz</b><span class="cmeta"></span><a href="/docker/dmz">Stacks →</a></div>
+            <div class="hl-nodes"><div class="note">Loading nodes…</div></div>
+          </div>
+        </div>
+      </section>
+
+      <section class="sec" id="sec-launch" aria-labelledby="h-launch">
+        <div class="sec-head">
+          <h2 id="h-launch">Apps and consoles</h2>
+          <div class="launch-tools" style="margin-left:auto">
+            <button class="health" id="health" type="button" aria-pressed="false" title="Show only apps that are down">
+              <span class="sdot" id="health-dot"></span><span id="health-text">Checking {{ total }} apps…</span><span class="ago" id="health-ago"></span>
+            </button>
+          </div>
+        </div>
+
+        <div class="lsec" id="pinned" data-key="pinned" hidden>
+          <div class="lsec-head">
+            <button class="lsec-toggle" type="button" aria-expanded="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg><h3>Pinned</h3></button>
+            <span class="count"></span><span class="downs"></span><span class="rule"></span>
+          </div>
+          <div class="tiles"></div>
+        </div>
+
+        {% for sec in sections %}
+        <div class="lsec" data-key="{{ sec.key }}">
+          <div class="lsec-head">
+            <button class="lsec-toggle" type="button" aria-expanded="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg><h3>{{ sec.label }}</h3></button>
+            <span class="count">{{ sec.apps|length }}</span><span class="downs"></span><span class="rule"></span>
+          </div>
+          <div class="tiles">
+            {% for app in sec.apps %}
+            <div class="tile-cell" data-id="{{ app.id }}" data-state="unknown" data-net="{{ app.net|lower|replace(' ', '') }}"
+                 data-search="{{ app.name|lower }} {{ app.sub|lower }} {{ app.net|lower }} {{ sec.label|lower }} {{ app.url|lower }}">
+              <a class="tile" href="{{ app.url }}" target="_blank" rel="noopener">
+                {% if app.logo %}<span class="tlogo"><img src="/shell/icons/{{ app.logo }}" alt="" loading="lazy" decoding="async"></span>
+                {% else %}<span class="tlogo initials" style="background: {{ app.color or '#5A5E5D' }}">{{ app.icon }}</span>{% endif %}
+                <span class="tmeta">
+                  <span class="trow"><span class="tname">{{ app.name }}</span><span class="tnet{% if app.net == 'DMZ' %} dmz{% endif %}">{{ app.net }}</span><span class="sdot" title="Not checked yet"></span></span>
+                  <span class="tsub">{{ app.sub }}</span>
+                </span>
+              </a>
+              <button class="tpin" type="button" aria-label="Pin {{ app.name }}" title="Pin to top"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z"/></svg></button>
+            </div>
+            {% endfor %}
+          </div>
+        </div>
+        {% endfor %}
+        <div class="lempty" id="empty">Nothing matches. <span id="empty-extra"></span></div>
+      </section>
+
+      <p class="foot">{{ total }} apps · status checked by the homelab shell every minute · <a href="/shell/api/status">status JSON</a></p>
     </main>
   </div>
 </div>

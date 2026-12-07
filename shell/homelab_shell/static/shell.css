@@ -18,19 +18,21 @@
   src: url(fonts/dmsans-latin.woff2) format("woff2");
   unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
 
-/* ---------- tokens: D1 Ember (dark, the default) ---------- */
+/* ---------- tokens: D1 Ember (dark, the default) ----------
+   Cards (--surface) sit clearly above the page (--bg), as they do in light mode: about the same lightness step,
+   plus a border that reads on both. */
 :root, [data-mode="dark"] {
   color-scheme: dark;
-  --bg: #0e0b0c; --surface: #171213; --surface-2: #211a1c; --ink: #f2eaeb; --muted: #a8999c; --line: #33282b;
-  --field: #120e0f; --head: #1c1517;
+  --bg: #0c0a0a; --surface: #1e181a; --surface-2: #2a2325; --ink: #f2eaeb; --muted: #ab9da0; --line: #3b3033;
+  --field: #151112; --head: #251e20;
   --trend-last: #a8999c; --trend-old: #5a4e51;
   --c1: #e03b3f; --c1-soft: #3b1517;
   --c2: #8cbf95; --c3: #8aa0c8; --c4: #d0896a;
   --ok: #43c98a; --warn: #f2a541; --error: #ff6b6b;
-  --side-bg: #130f10; --side-hover: #211a1c; --side-on-bg: #3b1517; --side-on-ink: #ff6b6f;
+  --side-bg: #120e0f; --side-hover: #241d1f; --side-on-bg: #3b1517; --side-on-ink: #ff6b6f;
   --soft: 16%;
   --font: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-  --shadow: 0 1px 0 rgba(255, 255, 255, .03), 0 8px 24px rgba(0, 0, 0, .35);
+  --shadow: 0 1px 0 rgba(255, 255, 255, .04) inset, 0 8px 24px rgba(0, 0, 0, .45);
   --glow: rgba(224, 59, 63, .35);
 }
 /* ---------- tokens: L1 Paper (light) ---------- */
@@ -91,25 +93,42 @@ body { margin: 0; background: var(--bg); color: var(--ink); font: 14.5px/1.5 var
 #shell-side .nav b.due { background: var(--error); color: #fff; }
 #shell-side .nav b.muted { background: var(--side-hover); color: var(--muted); }
 
-/* top level: one link per app. Collapsed apps are plain rows with a right chevron; the current app is bold with a
-   down chevron and its pages nest under it, indented behind a thin guide line. */
+/* top level: Dashboard, then one expandable row per app. A collapsed app shows a right chevron; an open one a down
+   chevron with its pages nested under it, indented behind a thin guide line. The current app's row is bold. */
 #shell-side .nav-app { margin: 0 0 2px; }
 #shell-side .nav-app + .nav-app { margin-top: 2px; }
-#shell-side .nav a.app-link { font-weight: 600; }
-#shell-side .nav a.app-link::after { content: ""; flex: none; width: 6px; height: 6px; margin: 0 2px 0 auto;
-  border-right: 1.6px solid currentColor; border-bottom: 1.6px solid currentColor; transform: rotate(-45deg); opacity: .45; }
-#shell-side .nav-app.open > a.app-link { opacity: 1; color: var(--ink); }
-#shell-side .nav-app.open > a.app-link::after { transform: rotate(45deg); margin-top: -3px; opacity: .7; }
+#shell-side .nav-home { margin-bottom: 8px; }
+#shell-side .nav .app-link { display: flex; width: 100%; align-items: center; gap: 10px; padding: 6px 10px; margin: 1px 0; border: 0;
+  border-radius: var(--radius-sm); background: none; color: var(--ink); opacity: .82; font: inherit; font-weight: 600; font-size: 13.5px;
+  white-space: nowrap; text-align: left; cursor: pointer; }
+#shell-side .nav .app-link:hover { background: var(--side-hover); opacity: 1; }
+#shell-side .nav .app-link:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+#shell-side .nav button.app-link::after { content: ""; flex: none; width: 6px; height: 6px; margin: 0 2px 0 auto;
+  border-right: 1.6px solid currentColor; border-bottom: 1.6px solid currentColor; transform: rotate(-45deg); opacity: .45; transition: transform .15s; }
+#shell-side .nav-app.open > button.app-link::after { transform: rotate(45deg); margin-top: -3px; opacity: .7; }
+#shell-side .nav-app.open > .app-link, #shell-side .nav .app-link.cur { opacity: 1; color: var(--ink); }
+#shell-side .nav .app-link.cur .t::after { content: ""; display: inline-block; width: 5px; height: 5px; margin-left: 7px; vertical-align: 2px;
+  border-radius: 50%; background: var(--side-on-ink); }
+#shell-side .nav a.top-link.on { background: var(--side-on-bg); color: var(--side-on-ink); opacity: 1; }
 #shell-side .nav-sub { margin: 2px 0 10px 18px; padding-left: 8px; border-left: 1px solid var(--line); }
+#shell-side .nav-sub[hidden] { display: none; }
 #shell-side .nav-sub .nav-group { margin-top: 10px; }
 #shell-side .nav-sub .nav-group:first-child { margin-top: 2px; }
 #shell-side .nav-sub a { padding: 5px 10px; font-size: 13px; }
 #shell-side .nav-empty { padding: 6px 10px; font-size: 12.5px; color: var(--muted); font-style: italic; }
 
-#shell-side .side-foot { border-top: 1px solid var(--line); padding: 10px; }
-#shell-side .side-foot a, #shell-side .side-foot button { display: flex; width: 100%; align-items: center; gap: 10px; padding: 6px 10px; border-radius: var(--radius-sm);
-  color: var(--ink); opacity: .8; font: inherit; font-size: 13.5px; background: none; border: 0; cursor: pointer; text-align: left; }
-#shell-side .side-foot a:hover, #shell-side .side-foot button:hover, #shell-side .side-foot a.on { background: var(--side-hover); opacity: 1; }
+#shell-side .side-foot { border-top: 1px solid var(--line); padding: 10px; display: grid; gap: 6px; }
+#shell-side .side-foot a { display: flex; width: 100%; align-items: center; gap: 10px; padding: 6px 10px; border-radius: var(--radius-sm);
+  color: var(--ink); opacity: .8; font-size: 13.5px; }
+#shell-side .side-foot a:hover, #shell-side .side-foot a.on { background: var(--side-hover); opacity: 1; }
+/* auto / light / dark: one segmented control, as in the old stackctl */
+#shell-side .theme-switch { display: flex; gap: 2px; padding: 2px; margin: 0 4px; border: 1px solid var(--line); border-radius: 9px; background: var(--bg); }
+#shell-side .theme-switch button { flex: 1; display: grid; place-items: center; height: 28px; border: 0; border-radius: 7px; background: none;
+  color: var(--muted); cursor: pointer; }
+#shell-side .theme-switch button:hover { color: var(--ink); background: var(--side-hover); }
+#shell-side .theme-switch button[aria-pressed="true"] { color: var(--ink); background: var(--surface-2); box-shadow: 0 1px 3px rgba(0, 0, 0, .25); }
+#shell-side .theme-switch button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+#shell-side .theme-switch svg { width: 16px; height: 16px; opacity: 1; }
 
 .shell-scrim { display: none; }
 .shell [data-shell-toggle] { display: none; }
@@ -127,21 +146,72 @@ body { margin: 0; background: var(--bg); color: var(--ink); font: 14.5px/1.5 var
   .shell { display: block; }
 }
 
-/* ---------- the shell's own overview page (scoped, so it never restyles an app) ---------- */
-.shell-home a { color: var(--accent); text-decoration: none; }
-.shell-home .main { min-width: 0; }
-.shell-home .topbar { position: sticky; top: 0; z-index: 20; display: flex; align-items: center; gap: 12px; padding: 12px 32px;
-  background: color-mix(in srgb, var(--bg) 88%, transparent); backdrop-filter: blur(10px); border-bottom: 1px solid var(--line); min-height: 59px; }
-.shell-home .crumbs { font-size: 13px; color: var(--muted); }
-.shell-home .crumbs b { color: var(--ink); font-weight: 600; }
-.shell-home .icon-btn { place-items: center; width: 34px; height: 34px; border-radius: 8px; color: var(--muted);
+/* ---------- the topbar: one look in every app ----------
+   Every page's <header class="topbar"> holds the menu button, the crumbs (App / Page) and, at the right, the app's
+   own tools in .topbar-tools. Apps add controls, not topbar layout. */
+.shell .main { min-width: 0; }
+.shell .topbar { position: sticky; top: 0; z-index: 20; display: flex; align-items: center; gap: 12px; min-height: 59px; padding: 10px 32px;
+  background: color-mix(in srgb, var(--bg) 88%, transparent); backdrop-filter: blur(10px); border-bottom: 1px solid var(--line); }
+.shell .topbar .crumbs { min-width: 0; font-size: 13px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.shell .topbar .crumbs a { color: var(--muted); text-decoration: none; }
+.shell .topbar .crumbs a:hover { color: var(--ink); }
+.shell .topbar .crumbs b { color: var(--ink); font-weight: 600; }
+.shell .topbar .topbar-tools { margin-left: auto; display: flex; align-items: center; gap: 10px; min-width: 0; }
+.shell .topbar .topbar-search { position: relative; display: flex; align-items: center; margin: 0; }
+.shell .topbar .topbar-search input { width: 260px; max-width: 40vw; height: 34px; padding: 0 30px 0 10px; margin: 0; font: inherit; font-size: 13px;
+  color: var(--ink); background: var(--field); border: 1px solid var(--line); border-radius: var(--radius-sm); }
+.shell .topbar .topbar-search input:focus { outline: 2px solid color-mix(in srgb, var(--accent) 35%, transparent); border-color: var(--accent); }
+.shell .topbar .topbar-search kbd { position: absolute; right: 8px; font: 11px ui-monospace, Consolas, monospace; color: var(--muted);
+  border: 1px solid var(--line); border-radius: 4px; padding: 0 5px; pointer-events: none; }
+.shell .topbar .topbar-search input:not(:placeholder-shown) + kbd, .shell .topbar .topbar-search input:focus + kbd { display: none; }
+.shell .topbar .icon-btn { flex: none; place-items: center; width: 34px; height: 34px; padding: 0; border-radius: 8px; color: var(--muted);
   font-size: 20px; border: 1px solid transparent; background: none; cursor: pointer; }
-.shell-home .icon-btn:hover { background: var(--surface-2); color: var(--ink); }
+.shell .topbar .icon-btn:hover { background: var(--surface-2); color: var(--ink); }
+@media (max-width: 900px) { .shell .topbar { padding: 8px 16px; min-height: 52px; } }
+@media (max-width: 600px) {
+  .shell .topbar { flex-wrap: wrap; gap: 6px 10px; padding: 6px 10px 8px; }
+  .shell .topbar .topbar-tools { order: 3; width: 100%; margin-left: 0; }
+  .shell .topbar .topbar-search { flex: 1 1 auto; min-width: 0; }
+  .shell .topbar .topbar-search input { width: 100%; max-width: none; }
+}
+
+/* ---------- Docker node widgets: stackctl's pages and the dashboard (shell.js nodeCard) ---------- */
+.hl-nodes { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); gap: 14px; }
+.hl-node { min-width: 0; padding: 14px 16px 16px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius);
+  box-shadow: var(--shadow); color: var(--ink); font-family: var(--font); }
+.hl-node.down { border-color: color-mix(in srgb, var(--error) 55%, var(--line)); }
+.hl-node-head { display: flex; align-items: center; gap: 8px; min-width: 0; margin-bottom: 12px; }
+.hl-host { font-size: 15px; font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hl-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 0 3px color-mix(in srgb, var(--ok) 20%, transparent); }
+.hl-dot.bad { background: var(--error); box-shadow: 0 0 0 3px color-mix(in srgb, var(--error) 20%, transparent); }
+.hl-tag { flex: none; font-size: 11px; font-weight: 600; padding: 0 7px; border-radius: 999px; line-height: 1.65; background: var(--surface-2); color: var(--muted); }
+.hl-tag.bad { background: var(--error-soft); color: var(--error); }
+.hl-up { margin-left: auto; flex: none; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.hl-stats { display: grid; grid-template-columns: 1fr 1fr minmax(64px, .7fr); gap: 14px; }
+.hl-stat { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.hl-stat .label { font-size: 12px; color: var(--muted); font-weight: 500; }
+.hl-stat .value { font-size: 24px; font-weight: 650; letter-spacing: -.02em; line-height: 1.15; font-variant-numeric: tabular-nums; }
+.hl-stat .value small { font-size: 13px; font-weight: 600; color: var(--muted); margin-left: 1px; }
+.hl-stat .meta { font-size: 11.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hl-bar { display: block; height: 6px; margin: 5px 0 3px; border-radius: 3px; background: var(--surface-2); overflow: hidden; }
+.hl-bar i { display: block; height: 100%; border-radius: 3px; background: var(--ok); transition: width .4s ease; }
+.hl-stat.warn .hl-bar i { background: var(--warn); } .hl-stat.warn .value { color: var(--warn); }
+.hl-stat.crit .hl-bar i { background: var(--error); } .hl-stat.crit .value { color: var(--error); }
+.hl-node-err { font-size: 13px; color: var(--warn); cursor: help; }
+@media (max-width: 420px) { .hl-stats { gap: 10px; } .hl-stat .value { font-size: 20px; } }
+
+/* ---------- the shell's own pages: the dashboard (scoped, so it never restyles an app) ---------- */
+.shell-home a { color: var(--accent); text-decoration: none; }
 .shell-home .page { padding: 28px 32px 96px; }
-.shell-home .page-head { margin-bottom: 20px; }
+.shell-home .page-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin-bottom: 20px; }
 .shell-home h1 { font-size: 28px; line-height: 1.2; margin: 0; letter-spacing: -.015em; font-weight: 650; }
 .shell-home .lede { color: var(--muted); margin: 6px 0 0; max-width: 80ch; }
-.shell-home .kpis { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 14px; }
+.shell-home .sec { margin-top: 28px; }
+.shell-home .sec-head { display: flex; align-items: center; gap: 10px; margin: 0 0 12px; }
+.shell-home .sec-head h2 { margin: 0; font-size: 16px; font-weight: 650; }
+.shell-home .sec-head .meta, .shell-home .sec-head a { font-size: 13px; color: var(--muted); }
+.shell-home .sec-head a { margin-left: auto; color: var(--accent); }
+.shell-home .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: 14px; }
 .shell-home .kpi { display: flex; flex-direction: column; gap: 8px; padding: 16px 18px; background: var(--surface);
   border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); color: var(--ink); }
 .shell-home a.kpi:hover { border-color: var(--accent); }
@@ -156,5 +226,79 @@ body { margin: 0; background: var(--bg); color: var(--ink); font: 14.5px/1.5 var
 .shell-home .shell-sum.warn b { color: var(--warn); }
 .shell-home .shell-sum.due b { color: var(--error); }
 .shell-home .shell-sum.muted b { color: var(--muted); }
-@media (max-width: 900px) { .shell-home .topbar { padding: 8px 16px; } }
-@media (max-width: 640px) { .shell-home .page { padding: 16px 12px 96px; } .shell-home h1 { font-size: 22px; } }
+
+/* the two Swarm clusters: a heading per cluster, its nodes below */
+.shell-home .clusters { display: grid; gap: 22px; }
+.shell-home .cluster-title { display: flex; align-items: center; gap: 8px; margin: 0 0 10px; font-size: 13px; color: var(--muted); }
+.shell-home .cluster-title b { color: var(--ink); font-size: 14px; font-weight: 650; }
+.shell-home .cluster-title a { margin-left: auto; font-size: 13px; }
+.shell-home .cluster-title .cdot { width: 8px; height: 8px; border-radius: 50%; background: var(--c3); }
+.shell-home .cluster-title .cdot.dmz { background: var(--c4); }
+.shell-home .cluster.stale .hl-nodes { opacity: .55; filter: grayscale(.5); }
+.shell-home .note { padding: 14px 16px; border: 1px dashed var(--line); border-radius: var(--radius); color: var(--muted); font-size: 13px; }
+.shell-home .note.err { color: var(--warn); }
+
+/* the launcher: every web UI in the homelab, with a live up/down check */
+.shell-home .launch-tools { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.shell-home .health { display: inline-flex; align-items: center; gap: 8px; height: 34px; padding: 0 12px; border: 1px solid var(--line);
+  border-radius: 999px; background: var(--surface); color: var(--ink); font: inherit; font-size: 13px; cursor: pointer; white-space: nowrap; }
+.shell-home .health:hover { border-color: var(--muted); }
+.shell-home .health[aria-pressed="true"] { border-color: var(--error); background: var(--error-soft); }
+.shell-home .health .bad { color: var(--error); font-weight: 650; }
+.shell-home .health .ago { color: var(--muted); }
+.shell-home .lsec { margin-top: 22px; }
+.shell-home .lsec-head { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
+.shell-home .lsec-toggle { display: inline-flex; align-items: center; gap: 8px; padding: 2px 4px 2px 0; margin: 0; border: 0; background: none;
+  color: var(--ink); font: inherit; cursor: pointer; border-radius: 6px; }
+.shell-home .lsec-toggle h3 { margin: 0; font-size: 12px; font-weight: 700; letter-spacing: .07em; text-transform: uppercase; color: var(--muted); }
+.shell-home .lsec-toggle svg { width: 14px; height: 14px; stroke: var(--muted); fill: none; stroke-width: 2.4; transition: transform .18s; }
+.shell-home .lsec.collapsed .lsec-toggle svg { transform: rotate(-90deg); }
+.shell-home .lsec.collapsed .tiles { display: none; }
+.shell-home .lsec .count { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.shell-home .lsec .downs { display: none; font-size: 11.5px; font-weight: 650; color: var(--error); background: var(--error-soft); border-radius: 999px; padding: 1px 8px; }
+.shell-home .lsec .downs.show { display: inline-block; }
+.shell-home .lsec .rule { flex: 1; height: 1px; background: var(--line); }
+.shell-home .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 236px), 1fr)); gap: 10px; }
+.shell-home .tile-cell { position: relative; }
+.shell-home a.tile { display: flex; align-items: center; gap: 12px; padding: 11px 12px; min-height: 64px; background: var(--surface);
+  border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); color: var(--ink); outline: none;
+  transition: border-color .14s ease, transform .14s ease; }
+.shell-home a.tile:hover { border-color: var(--muted); transform: translateY(-1px); }
+.shell-home a.tile:focus-visible { border-color: var(--accent); box-shadow: 0 0 0 3px var(--glow); }
+.shell-home .tlogo { flex: none; display: grid; place-items: center; width: 40px; height: 40px; padding: 7px; border-radius: 10px; background: #f3f1ef; }
+[data-mode="light"] .shell-home .tlogo { border: 1px solid var(--line); }
+.shell-home .tlogo img { width: 100%; height: 100%; object-fit: contain; display: block; }
+.shell-home .tlogo.initials { padding: 0; border: 0; color: #fff; font-weight: 700; font-size: 12.5px; letter-spacing: -.02em; }
+.shell-home .tmeta { flex: 1; min-width: 0; }
+.shell-home .trow { display: flex; align-items: center; gap: 8px; }
+.shell-home .tname { flex: 1; min-width: 0; font-weight: 600; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.shell-home .tsub { display: block; margin-top: 2px; color: var(--muted); font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.shell-home .tnet { flex: none; font: 10.5px ui-monospace, Consolas, monospace; color: var(--muted); white-space: nowrap; }
+.shell-home .tnet.dmz { color: var(--c4); }
+.shell-home .sdot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--muted); opacity: .5; transition: background .3s; }
+.shell-home .tile-cell[data-state="up"] .sdot { background: var(--ok); opacity: 1; box-shadow: 0 0 0 3px color-mix(in srgb, var(--ok) 18%, transparent); }
+.shell-home .tile-cell[data-state="down"] .sdot { background: var(--error); opacity: 1; box-shadow: 0 0 0 3px color-mix(in srgb, var(--error) 18%, transparent); }
+.shell-home .tile-cell[data-state="down"] .tlogo { filter: grayscale(1); opacity: .5; }
+.shell-home .tile-cell[data-state="down"] .tname { color: var(--muted); }
+.shell-home .tpin { position: absolute; top: -7px; right: -7px; display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%;
+  border: 1px solid var(--line); background: var(--surface); color: var(--muted); cursor: pointer; opacity: 0; transform: scale(.85);
+  transition: opacity .12s, transform .12s; }
+.shell-home .tpin svg { width: 12px; height: 12px; stroke: currentColor; fill: none; stroke-width: 2.2; stroke-linejoin: round; }
+.shell-home .tile-cell:hover .tpin, .shell-home .tpin:focus-visible { opacity: 1; transform: scale(1); }
+.shell-home .tpin:hover, .shell-home .tile-cell.pinned .tpin { color: var(--accent); }
+.shell-home .tile-cell.pinned .tpin svg { fill: currentColor; }
+@media (hover: none) { .shell-home .tpin { display: none; } }
+.shell-home .lempty { display: none; padding: 48px 0; text-align: center; color: var(--muted); }
+.shell-home .lempty.show { display: block; }
+.shell-home .foot { margin-top: 32px; font-size: 12px; color: var(--muted); }
+.shell-home .foot a { color: inherit; text-decoration: underline; }
+@media (max-width: 640px) {
+  .shell-home .page { padding: 16px 12px 96px; }
+  .shell-home h1 { font-size: 22px; }
+  .shell-home .tiles { grid-template-columns: 1fr 1fr; gap: 8px; }
+  .shell-home a.tile { flex-direction: column; align-items: flex-start; gap: 8px; min-height: 0; padding: 11px; }
+  .shell-home .tnet { display: none; }
+  .shell-home .tile-cell .sdot { position: absolute; top: 14px; right: 14px; }
+  .shell-home .tmeta { width: 100%; }
+}
+@media (prefers-reduced-motion: reduce) { .shell-home * { transition: none !important; } }

@@ -1,9 +1,12 @@
-"""Routes: the overview, /healthz, the /shell/* assets (no-cache + ETag) and a JSON 404 for everything else."""
+"""Routes: the dashboard, /healthz, the /shell/* assets (no-cache + ETag), the launcher's status and icons,
+and a JSON 404 for everything else."""
 import hashlib
 import json
 
 from flask import Blueprint, Response, current_app, jsonify, render_template, request, send_from_directory
 from werkzeug.exceptions import HTTPException, NotFound
+
+from . import launcher
 
 bp = Blueprint("shell", __name__)
 
@@ -19,8 +22,27 @@ def _static_dir() -> str:
 
 
 @bp.get("/")
-def overview():
-    return render_template("index.html", apps=current_app.config["APPS"])
+def dashboard():
+    return render_template("index.html", apps=current_app.config["APPS"], sections=launcher.sections(),
+                           total=len(launcher.APPS))
+
+
+@bp.get("/shell/api/status")
+def launcher_status():
+    resp = jsonify(launcher.status())
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
+
+
+@bp.get("/shell/icons/<name>")
+def icons(name):
+    if not name.endswith(".svg") or "/" in name or "\\" in name:
+        raise NotFound()
+    resp = send_from_directory(_static_dir() + "/icons", name, mimetype="image/svg+xml")
+    resp.headers["Cache-Control"] = "public, max-age=86400"
+    # third-party logos: never let one run script if opened directly
+    resp.headers["Content-Security-Policy"] = "default-src 'none'; style-src 'unsafe-inline'; sandbox"
+    return resp
 
 
 @bp.get("/healthz")
@@ -40,6 +62,11 @@ def shell_js():
     resp = Response(body, mimetype="text/javascript")
     resp.set_etag(hashlib.sha256(body.encode("utf-8")).hexdigest())
     return _revalidate(resp.make_conditional(request))
+
+
+@bp.get("/shell/dashboard.js")
+def dashboard_js():
+    return _revalidate(send_from_directory(_static_dir(), "dashboard.js", mimetype="text/javascript"))
 
 
 @bp.get("/shell/shell.css")

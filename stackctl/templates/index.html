@@ -4,13 +4,14 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
-<title>stackCTL</title>
+<title>{{ page_title }} · docker</title>
 <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='favicon.svg') }}">
 <meta name="app-root" content="{{ request.script_root }}">
 <link rel="stylesheet" href="/shell/shell.css">
 <script src="/shell/shell.js"></script>
 <style>
-  /* Tokens. shell.js sets data-mode (light|dark) on <html> before paint from localStorage "homelab-mode";
+  /* Tokens. shell.js sets data-mode (light|dark) on <html> before paint from localStorage "homelab-mode" (auto if unset);
+     the dark values follow /shell/shell.css (cards clearly lighter than the page).
      the two blocks below are the stackctl tokens for each mode (the rss design: D1 Ember dark, L1 Paper light). */
   :root[data-mode="light"] { color-scheme: light; }
   :root[data-mode="dark"] { color-scheme: dark; }
@@ -20,16 +21,16 @@
      because stackctl already uses --surface and --shadow for other things. */
   :root[data-mode="dark"] {
     --radius: 10px;
-    --bg: #0e0b0c;
-    --panel: #171213;
-    --panel-2: #211a1c;
-    --surface: #1c1517;
-    --control: #171213;
-    --control-hover: #211a1c;
-    --border: #33282b;
-    --border-strong: #4d3e42;
+    --bg: #0c0a0a;
+    --panel: #1e181a;
+    --panel-2: #2a2325;
+    --surface: #251e20;
+    --control: #1e181a;
+    --control-hover: #2a2325;
+    --border: #3b3033;
+    --border-strong: #56474b;
     --text: #f2eaeb;
-    --muted: #a8999c;
+    --muted: #ab9da0;
     --muted-rgb: 168,153,156;
     --accent: #e03b3f;
     --accent-rgb: 224,59,63;
@@ -50,12 +51,12 @@
     --shadow: rgba(0,0,0,0.6);
     --hover: rgba(255,255,255,0.04);
     --on-solid: #FFFFFF;
-    --r-head: #1c1517;
-    --r-side-bg: #130f10;
-    --r-side-hover: #211a1c;
+    --r-head: #251e20;
+    --r-side-bg: #120e0f;
+    --r-side-hover: #241d1f;
     --r-side-on-bg: #3b1517;
     --r-side-on-ink: #ff6b6f;
-    --r-box: 0 1px 0 rgba(255,255,255,0.03), 0 8px 24px rgba(0,0,0,0.35);
+    --r-box: 0 1px 0 rgba(255,255,255,0.04) inset, 0 8px 24px rgba(0,0,0,0.45);
     --r-font: "RSS Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   }
   :root[data-mode="light"] {
@@ -540,30 +541,21 @@
     padding: 0; font: 14.5px/1.5 var(--r-font); -webkit-font-smoothing: antialiased;
   }
   :root[data-mode] .r-main { min-width: 0; }
-  :root[data-mode] main { padding: 18px 22px 96px; }
+  :root[data-mode] main { padding: 28px 32px 96px; }
+  /* page head: as in certs and ipam (title and lede left, actions right) */
+  .page-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin-bottom: 20px; }
+  .page-head h1 { font-size: 28px; line-height: 1.2; margin: 0; letter-spacing: -.015em; font-weight: 650; }
+  .page-head .lede { color: var(--muted); margin: 6px 0 0; max-width: 80ch; }
+  .head-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .head-actions .r-btn { padding: 7px 13px; font-size: 13.5px; }
+  .head-actions b { min-width: 19px; padding: 0 6px; margin-left: 6px; border-radius: 10px; text-align: center; line-height: 18px;
+                    font-size: 10.5px; font-weight: 700; background: var(--danger); color: #fff; }
+  .head-actions b[hidden] { display: none; }
   :root[data-mode] button { border-radius: 7px; font-weight: 600; }
 
-  .r-status { display: flex; align-items: center; gap: 8px; padding: 3px 10px; font-size: 11.5px; color: var(--muted); white-space: nowrap; overflow: hidden; }
-  .r-status span { overflow: hidden; text-overflow: ellipsis; }
-  .r-status .r-dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--ok); }
-  .r-status.failing { color: var(--warn-text); }
-  .r-status.failing .r-dot { background: var(--warn); }
-
-  /* topbar */
-  :root[data-mode] .r-top {
-    position: sticky; top: 0; z-index: 20; display: flex; align-items: center; gap: 12px; padding: 12px 22px;
-    background: color-mix(in srgb, var(--bg) 88%, transparent); backdrop-filter: blur(10px); border-bottom: 1px solid var(--border);
-  }
-  .r-crumbs { font-size: 13px; color: var(--muted); white-space: nowrap; }
-  .r-crumbs b { color: var(--text); font-weight: 600; }
-  .r-tools { margin-left: auto; display: flex; align-items: center; gap: 12px; }
-  :root[data-mode] .search input { width: 280px; max-width: 40vw; border-radius: 7px; }
-  .r-menu { place-items: center; width: 34px; height: 34px; padding: 0; border: 0; background: none; color: var(--muted); font-size: 20px; }
-  .r-tools b { min-width: 19px; padding: 0 6px; margin-left: 6px; border-radius: 10px; text-align: center; line-height: 18px;
-               font-size: 10.5px; font-weight: 700; background: var(--danger); color: #fff; }
-  .r-tools b[hidden] { display: none; }
-  .r-tools .r-btn { padding: 5px 12px; font-size: 13px; }
-  .r-tools #rStatus { display: flex; gap: 10px; }
+  /* topbar: layout and look come from /shell/shell.css (.shell .topbar); only the controls are stackctl's */
+  .r-menu { place-items: center; }
+  .r-tools .toggle { white-space: nowrap; }
 
   /* summary strip (the RSS "pulse" strip) */
   :root[data-mode] .r-strip {
@@ -581,34 +573,44 @@
   .r-strip .is-due .value { color: var(--danger-text); }
   .r-strip .is-warn .value { color: var(--warn-text); }
 
-  /* clusters: one per row up to 1730px (13" laptops), side by side on wider screens */
-  :root[data-mode] #clusters { grid-template-columns: minmax(0, 1fr); gap: 14px; margin-bottom: 14px; }
-  @media (min-width: 1730px) { :root[data-mode][data-view="all"] #clusters { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  /* clusters: plain sections on the page (no frame of their own), so nodes and the stack list are the cards,
+     as in certs and ipam. One per view on internal / dmz; both, one under the other, on the overview. */
+  :root[data-mode] #clusters { grid-template-columns: minmax(0, 1fr); gap: 32px; margin: 24px 0 14px; }
   :root[data-mode][data-view="internal"] .cluster:not(.internal),
   :root[data-mode][data-view="dmz"] .cluster:not(.dmz) { display: none; }
   :root[data-mode] .cluster, :root[data-mode] .cluster.internal, :root[data-mode] .cluster.dmz {
-    background: var(--panel); border-radius: 10px; padding: 12px 12px 14px; box-shadow: var(--r-box);
+    background: none; border: 0; border-radius: 0; padding: 0; box-shadow: none; overflow: visible;
   }
   :root[data-mode] .cluster::before { display: none; }
-  :root[data-mode] .cluster-head { margin: 0 2px 10px; }
+  :root[data-mode] .cluster-head { margin: 0 0 12px; }
   :root[data-mode] .cluster-head h2 { font-size: 16px; }
+  :root[data-mode] .cluster-head .cl-link { margin-left: 4px; font-size: 13px; color: var(--accent-text); text-decoration: none; }
+  :root[data-mode] .cluster-head .cl-link:hover { text-decoration: underline; }
   :root[data-mode] .stale-banner, :root[data-mode] .cluster-error { border-radius: 10px; font-size: 13px; }
 
-  /* nodes */
-  :root[data-mode] .node-strip { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 6px; margin-bottom: 10px; }
-  @media (min-width: 1730px) {
-    :root[data-mode][data-view="all"] .node-strip { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); }
-    :root[data-mode][data-view="all"] .node-foot { display: none; }
-  }
-  :root[data-mode] .node-card { background: var(--panel-2); border-color: transparent; border-radius: 7px; padding: 7px 10px 8px; }
-  :root[data-mode] .node-card.down { border-color: rgba(var(--danger-rgb),0.45); }
-  :root[data-mode] .node-name { font-size: 12.5px; font-weight: 600; }
-  :root[data-mode] .h-pre { display: none; }
-  :root[data-mode] .node-tag.lead { margin-left: auto; border: 0; padding: 0; font-size: 0; }
-  :root[data-mode] .node-tag.lead::after { content: "\2605"; font-size: 11px; color: var(--muted); }
-  :root[data-mode] .meter { grid-template-columns: 1.9rem 1fr 2.8rem; margin-top: 4px; font-size: 11px; }
-  :root[data-mode] .m-bar { height: 5px; background: color-mix(in srgb, var(--muted) 18%, transparent); }
-  :root[data-mode] .node-foot { margin-top: 5px; font-size: 11.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  /* nodes: the shell's node widgets (.hl-nodes / .hl-node, shell.js nodeCard), full width */
+  :root[data-mode] .node-strip.hl-nodes { display: grid; margin-bottom: 18px; }
+  /* stackctl names its tokens differently (--panel is the card colour here, --surface a header tint) */
+  :root[data-mode] .node-strip .hl-node { font-family: var(--r-font); background: var(--panel); border-color: var(--border); box-shadow: var(--r-box); }
+  :root[data-mode] .node-strip .hl-bar, :root[data-mode] .node-strip .hl-tag { background: var(--panel-2); }
+
+  /* overview: what needs attention and the busiest stacks, per cluster */
+  .ops { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; align-items: start; }
+  .ops-card { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; box-shadow: var(--r-box); padding: 14px 16px 10px; min-width: 0; }
+  .ops-card h3 { margin: 0 0 8px; font-size: 13px; font-weight: 650; display: flex; align-items: baseline; gap: 8px; }
+  .ops-card h3 a { margin-left: auto; font-weight: 500; color: var(--accent-text); text-decoration: none; font-size: 12.5px; }
+  .ops-card h3 a:hover { text-decoration: underline; }
+  .ops-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 12px; align-items: center; padding: 7px 0; border-top: 1px solid var(--border); font-size: 13px; }
+  .ops-row:first-of-type { border-top: 0; }
+  .ops-row .on { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .ops-row .sub { grid-column: 1 / -1; color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .ops-row .num { font-variant-numeric: tabular-nums; color: var(--muted); white-space: nowrap; }
+  .ops-row .num b { color: var(--text); font-weight: 600; }
+  .ops-bar { grid-column: 1 / -1; height: 4px; border-radius: 2px; background: var(--panel-2); overflow: hidden; }
+  .ops-bar i { display: block; height: 100%; background: var(--muted); opacity: .6; border-radius: 2px; }
+  .ops-ok { color: var(--ok-text); font-size: 13px; padding: 6px 0 10px; }
+  .ops-empty { color: var(--muted); font-size: 13px; padding: 6px 0 10px; }
+  @media (max-width: 900px) { .ops { grid-template-columns: 1fr; } }
 
   /* stacks: the stack cards laid out as one RSS table per cluster */
   :root[data-mode] .stack-list { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
@@ -687,8 +689,7 @@
 
   /* small screens: the sidebar becomes a drawer, as in rss */
   @media (max-width: 900px) {
-    :root[data-mode] .r-top { padding: 8px 14px; flex-wrap: wrap; }
-    :root[data-mode] main { padding: 14px 12px 96px; }
+    :root[data-mode] main { padding: 20px 16px 96px; }
     :root[data-mode] .r-strip { grid-auto-flow: row; grid-template-columns: repeat(2, minmax(0, 1fr)); }
     :root[data-mode] .r-strip > :nth-child(odd) { border-left: 0; }
     :root[data-mode] .r-strip > :nth-child(n+3) { border-top: 1px solid var(--border); }
@@ -696,17 +697,13 @@
 
   /* phones: topbar in two rows, strip label over value, each stack row on two lines */
   @media (max-width: 600px) {
-    :root[data-mode] .r-top { gap: 6px 10px; padding: 6px 10px 8px; }
-    :root[data-mode] .r-tools { order: 3; width: 100%; margin-left: 0; gap: 10px; }
-    :root[data-mode] .r-tools .search { flex: 1 1 auto; min-width: 0; order: 2; }
-    :root[data-mode] .r-tools .search input { width: 100%; max-width: none; }
-    :root[data-mode] .r-tools .toggle { order: 1; white-space: nowrap; font-size: 13px; }
-    :root[data-mode] main { padding: 10px 8px 96px; }
+    :root[data-mode] .r-tools .search { order: 2; }
+    :root[data-mode] .r-tools .toggle { order: 1; font-size: 13px; }
+    :root[data-mode] main { padding: 16px 12px 96px; }
+    .page-head h1 { font-size: 22px; }
     :root[data-mode] .r-strip { margin-bottom: 10px; }
     :root[data-mode] .r-strip > * { flex-direction: column; align-items: flex-start; gap: 1px; padding: 8px 12px; }
     :root[data-mode] .r-strip .value { white-space: normal; line-height: 1.3; }
-    :root[data-mode] .cluster, :root[data-mode] .cluster.internal, :root[data-mode] .cluster.dmz { padding: 10px 8px 10px; }
-    :root[data-mode] .node-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   }
   @container (max-width: 560px) {
     :root[data-mode] .r-colhead { display: none; }
@@ -745,23 +742,32 @@
 <div class="main r-main">
 <header class="topbar r-top">
   <button type="button" class="icon-btn r-menu" data-shell-toggle aria-label="Menu">&#9776;</button>
-  <div class="r-crumbs" id="rCrumbs">Docker / <b>{{ nav_here.label or "All clusters" }}</b></div>
-  <div class="r-tools" id="rTools">
+  <div class="crumbs" id="rCrumbs"><a href="{{ url_for('view_page', view='overview') }}">Docker</a> / <b>{{ nav_here.label or "Overview" }}</b></div>
+  <div class="topbar-tools r-tools" id="rTools">
+    {% if view != "overview" %}
     <label class="toggle" id="ctlProblems" title="Show only stacks that are transitioning or partially running">
       <input type="checkbox" id="problemsOnly"> Needs attention
     </label>
-    <label class="search" id="ctlSearch">
+    <label class="topbar-search search" id="ctlSearch">
       <span class="sr">Filter stacks, services and images</span>
       <input type="search" id="filter" placeholder="Filter stacks, services, images" autocomplete="off" spellcheck="false">
       <kbd aria-hidden="true">/</kbd>
     </label>
-    <button type="button" class="r-btn" data-r="activity">Activity<b id="rnb-act" hidden></b></button>
-    <button type="button" class="r-btn solid-primary" data-r="deploy">+ Deploy stack</button>
-    <div id="rStatus"></div>
+    {% endif %}
   </div>
 </header>
 
 <main class="page">
+  <div class="page-head">
+    <div>
+      <h1>{{ page_title }}</h1>
+      <p class="lede">{% if view == "overview" %}Both Swarm clusters at a glance: nodes, what needs you, and the busiest stacks.{% else %}Nodes and every stack on this cluster. Open a stack to manage its services.{% endif %}</p>
+    </div>
+    <div class="head-actions">
+      <button type="button" class="r-btn" data-r="activity">Activity<b id="rnb-act" hidden></b></button>
+      <button type="button" class="r-btn solid-primary" data-r="deploy">+ Deploy stack</button>
+    </div>
+  </div>
   <div class="r-strip" id="rStrip" aria-label="Summary"></div>
   <div id="clusters"></div>
 
@@ -823,8 +829,8 @@ const LABELS = {
 {%- endfor %}
 };
 const CLUSTERS = Object.keys(LABELS);
-const SHORT = { internal: 'Internal', dmz: 'DMZ' };   // sidebar / breadcrumb names in the RSS design
-const VIEW = document.documentElement.dataset.view;   // all | internal | dmz, set server-side per route
+const VIEW = document.documentElement.dataset.view;   // overview | internal | dmz, set server-side per route
+const OVERVIEW = VIEW === 'overview';                 // nodes + what needs attention, no stack tables
 const ROOT = document.querySelector('meta[name="app-root"]').content;   // '/docker' behind the shell proxy
 // Idle polling is slow to keep server load down; while an action is running or
 // any service is converging, poll fast so the change shows up promptly.
@@ -1086,46 +1092,47 @@ function renderNodes(c) {
     box.innerHTML = S.nodesErr[c] ? `<div class="cluster-error">${esc(S.nodesErr[c])}</div>` : '<div class="empty">Loading nodes&hellip;</div>';
     return;
   }
-  let html = '';
-  for (const n of nodes) {
-    const m = n.metrics || {};
-    const healthy = n.Status === 'Ready' && n.Availability === 'Active';
-    const isLeader = n.ManagerStatus === 'Leader';
-    // DMZ fallback figures are summed from `docker stats` (containers only), not host-wide.
-    const approx = m.approx ? '~' : '';
-    let body, details = '';
-    if (m.error) {
-      const friendly = /no known IP/i.test(m.error) ? 'no known IP for this node' : 'metrics unreachable';
-      body = `<div class="node-err" title="${esc(m.error)}">${friendly}</div>`;
-    } else {
-      const foot = [];
-      if (m.load1 != null) foot.push(`load <b>${esc(m.load1)}</b>`);
-      if (m.uptime_s != null) foot.push(`up <b>${fmtUptime(m.uptime_s)}</b>`);
-      if (m.mem_total_gb) foot.push(`<b>${esc(m.mem_total_gb)}</b> GB`);
-      if (m.containers != null) foot.push(`ctr <b>${esc(m.containers)}</b>`);
-      details = foot.join(' · ').replace(/<[^>]+>/g, '').replace(/&middot;/g, '·');
-      body = meter('cpu', m.cpu_used_pct, approx) + meter('mem', m.mem_used_pct, approx)
-        + (foot.length ? `<div class="node-foot">${foot.join(' &middot; ')}</div>` : '');
-    }
-    // In the RSS design the details line is hidden in narrow tiles, so it also goes in the tooltip.
-    const tips = [m.approx ? 'Approximate: sum of container usage from docker stats, not host-wide' : '',
-                  details ? `${n.Hostname}: ${details}` : ''].filter(Boolean);
-    const title = tips.length ? ` title="${esc(tips.join('. '))}"` : '';
-    const host = /^docker-./.test(n.Hostname) ? `<span class="h-pre">docker-</span>${esc(n.Hostname.slice(7))}` : esc(n.Hostname);
-    html += `<div class="node-card${healthy ? '' : ' down'}"${title}>
-      <div class="node-name">
-        <span class="node-dot ${healthy ? 'ok' : 'down'}" aria-hidden="true"></span>
-        <span class="host">${host}</span>
-        ${isLeader ? '<span class="node-tag lead">leader</span>' : ''}
-        ${healthy ? '' : `<span class="node-tag bad">${esc(n.Status !== 'Ready' ? n.Status : n.Availability)}</span>`}
-      </div>
-      ${body}
-    </div>`;
+  // the shell draws the card (shell.js nodeCard), so the dashboard's node widgets look exactly the same
+  const sorted = [...nodes].sort((a, b) => String(a.Hostname).localeCompare(String(b.Hostname)));
+  box.innerHTML = sorted.map(n => window.homelabNodeCard(n)).join('') || '<div class="empty">No node data.</div>';
+}
+
+// The overview's operations view for one cluster: what needs attention, and the busiest stacks.
+function renderOps(c) {
+  const box = $(`stacklist-${c}`);
+  const data = S.stacks[c];
+  const stale = !!S.stacksErr[c];
+  box.classList.toggle('is-stale', stale && !!data);
+  if (!data) {
+    box.innerHTML = stale ? `<div class="cluster-error">${esc(S.stacksErr[c])}</div>` : '<div class="empty">Loading&hellip;</div>';
+    return;
   }
-  box.innerHTML = html || '<div class="empty">No node data.</div>';
+  const link = `${ROOT}/${c}`;
+  const attn = data.map(s => ({ s, agg: aggregateStatus(s.services) })).filter(r => r.agg.cls === 'mid')
+    .sort((a, b) => (RANK[a.agg.label] - RANK[b.agg.label]) || a.s.Name.localeCompare(b.s.Name));
+  let html = `<div class="ops-card"><h3>Needs attention<a href="${esc(link)}">All ${data.length} stacks &rarr;</a></h3>`;
+  if (!attn.length) html += `<div class="ops-ok">Every stack is running as it should.</div>`;
+  for (const { s, agg } of attn) {
+    const bad = (s.services || []).filter(svc => isUnhealthy(svc) || (agg.label === 'partial' && svc.Desired === 0));
+    const sub = bad.map(svc => `${shortService(svc.Name, s.Name)} ${svc.Running}/${svc.Desired}`).join(' · ');
+    html += `<div class="ops-row"><span class="on">${esc(s.Name)}</span><span class="pill mid">${esc(agg.label)}</span>${sub ? `<span class="sub">${esc(sub)}</span>` : ''}</div>`;
+  }
+  html += '</div>';
+  const used = data.map(s => ({ s, t: stackTotals(c, s.services || []) })).filter(x => x.t && x.t.mem)
+    .sort((a, b) => b.t.mem - a.t.mem).slice(0, 5);
+  const top = used.length ? used[0].t.mem : 1;
+  html += `<div class="ops-card"><h3>Busiest stacks<span class="ops-empty" style="padding:0;font-weight:400">by memory</span></h3>`;
+  if (!used.length) html += `<div class="ops-empty">${S.usageErr[c] ? esc(S.usageErr[c]) : 'Measuring&hellip;'}</div>`;
+  for (const { s, t } of used) {
+    html += `<div class="ops-row"><span class="on">${esc(s.Name)}</span><span class="num"><b>${fmtBytes(t.mem)}</b> &middot; ${fmtCpu(t.cpu)} cpu</span>
+      <span class="ops-bar"><i style="width:${Math.max(3, Math.round(100 * t.mem / top))}%"></i></span></div>`;
+  }
+  html += '</div>';
+  box.innerHTML = html;
 }
 
 function renderStacks(c) {
+  if (OVERVIEW) return renderOps(c);
   const box = $(`stacklist-${c}`);
   const data = S.stacks[c];
   const stale = !!S.stacksErr[c];
@@ -1719,19 +1726,12 @@ function suggestStackName() {
 
 // ---------- page chrome: summary strip, cluster status ----------
 // The sidebar and its cluster links come from the shell (real hrefs per view);
-// this only fills the strip and the status line in the topbar.
+// this only fills the strip. Each cluster's "checked hh:mm:ss" line is in its own section head.
 function setBadge(b, n) { b.hidden = !n; b.textContent = n || ''; }
 
 function renderShell() {
   const shown = CLUSTERS.includes(VIEW) ? [VIEW] : CLUSTERS;
   const badOf = c => (S.stacks[c] || []).flatMap(s => s.services || []).filter(isUnhealthy).length;
-  for (const c of CLUSTERS) {
-    const err = S.stacksErr[c] || S.nodesErr[c];
-    const st = $(`rst-${c}`);
-    st.classList.toggle('failing', !!err);
-    st.querySelector('span').textContent = `${SHORT[c] || LABELS[c]} ${err ? `failing since ${fmtTime(S.failSince[c])}`
-      : S.checkedAt[c] ? `checked ${fmtTime(S.checkedAt[c])}` : 'connecting…'}`;
-  }
   setBadge($('rnb-act'), unreadFails);
 
   const stacks = shown.flatMap(c => S.stacks[c] || []);
@@ -1746,15 +1746,13 @@ function renderShell() {
   const shortHost = h => h.replace(/^docker-/, '');
   $('rStrip').innerHTML = `
     <div><span class="label">Stacks</span><span class="value">${stacks.length}<small>${count('running')} running &middot; ${count('stopped')} stopped</small></span></div>
-    <a href="#" data-r="attention" class="${attention ? 'is-due' : ''}${problemsOnly ? ' on' : ''}" title="Show only stacks that need attention"><span class="label">Needs attention</span><span class="value">${attention}<small>${bad} unhealthy service${bad === 1 ? '' : 's'}</small></span></a>
+    <a href="#" data-r="attention" class="${attention ? 'is-due' : ''}${problemsOnly && !OVERVIEW ? ' on' : ''}" title="Show only stacks that need attention"><span class="label">Needs attention</span><span class="value">${attention}<small>${bad} unhealthy service${bad === 1 ? '' : 's'}</small></span></a>
     <div class="${nodes.length && ready < nodes.length ? 'is-due' : ''}"><span class="label">Nodes ready</span><span class="value">${nodes.length ? `${ready}/${nodes.length}` : '&ndash;'}</span></div>
     <div class="${busiest && busiest.metrics.mem_used_pct >= 90 ? 'is-warn' : ''}"><span class="label">Busiest node</span><span class="value">${busiest
       ? `${Math.round(busiest.metrics.mem_used_pct)}%<small>memory &middot; ${esc(shortHost(busiest.Hostname))}</small>` : '&ndash;'}</span></div>`;
 }
 
 function initShell() {
-  $('rStatus').innerHTML = CLUSTERS.map(c =>
-    `<div class="r-status" id="rst-${esc(c)}"><i class="r-dot" aria-hidden="true"></i><span></span></div>`).join('');
   document.addEventListener('click', e => {
     const r = e.target.closest('[data-r]');
     if (!r) return;
@@ -1766,7 +1764,12 @@ function initShell() {
         break;
       case 'deploy-close': $('deployDlg').close(); break;
       case 'activity': $('drawer').open = !$('drawer').open; break;
-      case 'attention': { const po = $('problemsOnly'); po.checked = !po.checked; po.dispatchEvent(new Event('change')); break; }
+      case 'attention': {
+        const po = $('problemsOnly');
+        if (po) { po.checked = !po.checked; po.dispatchEvent(new Event('change')); }
+        else { const card = document.querySelector('.ops-card'); if (card) card.scrollIntoView({ behavior: 'smooth', block: 'center' }); }
+        break;
+      }
     }
   });
   $('deployDlg').addEventListener('click', e => { if (e.target === $('deployDlg')) $('deployDlg').close(); });
@@ -1779,11 +1782,12 @@ function init() {
       <div class="cluster-head">
         <span class="dot" aria-hidden="true"></span><h2 id="h-${esc(c)}">${esc(LABELS[c])}</h2>
         <span class="cluster-counts" id="counts-${esc(c)}"></span>
+        ${OVERVIEW ? `<a class="cl-link" href="${esc(ROOT)}/${esc(c)}">Stacks &rarr;</a>` : ''}
         <span class="cluster-status" id="status-${esc(c)}"><span class="pulse" aria-hidden="true"></span><span class="txt">connecting&hellip;</span></span>
       </div>
       <div class="stale-banner" id="stale-${esc(c)}" role="status" hidden></div>
-      <div class="node-strip" id="nodestrip-${esc(c)}"><div class="empty">Loading nodes&hellip;</div></div>
-      <div class="stack-list" id="stacklist-${esc(c)}"><div class="empty">Loading&hellip;</div></div>
+      <div class="node-strip hl-nodes" id="nodestrip-${esc(c)}"><div class="empty">Loading nodes&hellip;</div></div>
+      <div class="${OVERVIEW ? 'ops' : 'stack-list'}" id="stacklist-${esc(c)}"><div class="empty">Loading&hellip;</div></div>
     </section>`).join('');
 
   document.addEventListener('click', e => {
@@ -1809,17 +1813,21 @@ function init() {
     } else if (d.id === 'drawer' && d.open) { unreadFails = 0; updateBadge(); }
   }, true);
 
+  // the overview has no stack tables, so no filter or "needs attention" toggle
   const filter = $('filter');
-  filter.addEventListener('input', () => { filterQ = filter.value.trim().toLowerCase(); CLUSTERS.forEach(renderStacks); });
-  filter.addEventListener('keydown', e => { if (e.key === 'Escape') { filter.value = ''; filter.dispatchEvent(new Event('input')); filter.blur(); } });
-
+  if (filter) {
+    filter.addEventListener('input', () => { filterQ = filter.value.trim().toLowerCase(); CLUSTERS.forEach(renderStacks); });
+    filter.addEventListener('keydown', e => { if (e.key === 'Escape') { filter.value = ''; filter.dispatchEvent(new Event('input')); filter.blur(); } });
+  }
   const po = $('problemsOnly');
-  po.checked = problemsOnly;
-  po.addEventListener('change', () => { problemsOnly = po.checked; store('stackctl.problemsOnly', problemsOnly); CLUSTERS.forEach(renderStacks); renderShell(); });
+  if (po) {
+    po.checked = problemsOnly;
+    po.addEventListener('change', () => { problemsOnly = po.checked; store('stackctl.problemsOnly', problemsOnly); CLUSTERS.forEach(renderStacks); renderShell(); });
+  } else problemsOnly = false;
 
   document.addEventListener('keydown', e => {
     const typing = /^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName);
-    if (e.key === '/' && !typing && !$('dlg').open) { e.preventDefault(); filter.focus(); filter.select(); }
+    if (e.key === '/' && filter && !typing && !$('dlg').open) { e.preventDefault(); filter.focus(); filter.select(); }
     if (e.key === 'Escape' && svcPop && !$('dlg').open) { closeSvcPop(true); return; }
     if (e.key === 'Escape' && openMenu) {
       const d = document.querySelector('details.menu[open]');

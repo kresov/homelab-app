@@ -37,11 +37,17 @@
   </section>
 </div>
 
-<div class="pulse">
-  {% for j in o.jobs %}
-  <div class="{{ 'is-due' if j.run and j.run.ok is false }}{{ 'is-warn' if j.skipped }}"><span class="label"><span class="dot{{ ' err' if j.run and j.run.ok is false }}{{ ' warn' if j.skipped or not j.run }}"></span> {{ j.label }}</span>
-  <span class="value small">{% if not j.run %}never run{% elif j.skipped %}not configured{% elif j.run.ok is false %}failed {{ j.run.started|local }}{% else %}{{ j.run.started|local }}{% endif %}</span></div>
-  {% endfor %}
-</div>
+<section class="sources-strip" aria-labelledby="h-sources">
+  <div class="card-head"><h2 id="h-sources">Data sources · last run</h2>{% if 'manage.sources' in view_functions %}<a href="{{ url_for('manage.sources') }}">Sources →</a>{% endif %}</div>
+  <div class="pulse stacked">
+    {% for j in o.jobs %}
+    {% set st = 'failed' if j.run and j.run.ok is false else ('not configured' if j.skipped else ('never run' if not j.run else 'ok')) %}
+    <{{ 'a' if 'manage.sources' in view_functions else 'div' }} class="{{ 'is-due' if st == 'failed' }}{{ 'is-warn' if st in ('not configured', 'never run') }}"{% if 'manage.sources' in view_functions %} href="{{ url_for('manage.sources') }}"{% endif %} title="{{ j.label }}: {{ st }}{% if j.run %}, last run {{ j.run.started|local }}{% endif %}">
+      <span class="label"><span class="dot{{ ' err' if st == 'failed' }}{{ ' warn' if st in ('not configured', 'never run') }}"></span>{{ j.label }}</span>
+      <span class="value small">{% if st == 'ok' %}{{ j.run.started|local }}{% elif st == 'failed' %}failed {{ j.run.started|local }}{% else %}{{ st }}{% endif %}</span>
+    </{{ 'a' if 'manage.sources' in view_functions else 'div' }}>
+    {% endfor %}
+  </div>
+</section>
 {% endif %}
 {% endblock %}

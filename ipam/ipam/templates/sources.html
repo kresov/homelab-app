@@ -18,8 +18,8 @@
   {% if not r.configured %}<div class="banner warn small">Not configured. Needs the Swarm secret <code>{{ r.secret }}</code>: {{ r.how }}</div>{% endif %}
   {% if r.kind == 'sweep-all' %}<p class="small muted">The sweep runs from the docker-internal nodes, so it only reaches what gw-3600 lets VLAN 100 reach. VLAN 90 and the DMZ usually need a rule; ARP covers them anyway. VLAN {{ unrouted|join(', ') }} has no gw-3600 leg and is never swept.</p>{% endif %}
   {% if r.runs %}
-  <table class="list compact"><thead><tr><th>Started</th><th>Result</th><th>Details</th></tr></thead><tbody>
-  {% for run in r.runs %}<tr><td class="date">{{ run.started|local }}</td><td>{% if run.ok is none %}<span class="chip">running</span>{% elif run.ok %}<span class="chip books">ok</span>{% else %}<span class="chip due">failed</span>{% endif %}</td><td class="small">{{ run.message or run.stats or '' }}</td></tr>{% endfor %}
+  <table class="list flat runs"><thead><tr><th>Started</th><th>Result</th><th>Details</th></tr></thead><tbody>
+  {% for run in r.runs %}<tr><td class="date">{{ run.started|local }}</td><td>{% if run.ok is none %}<span class="chip">running</span>{% elif run.ok %}<span class="chip books">ok</span>{% else %}<span class="chip due">failed</span>{% endif %}</td><td class="small log">{{ run.message or run.stats or '' }}</td></tr>{% endfor %}
   </tbody></table>
   {% else %}<p class="muted">Never run.</p>{% endif %}
 </section>
@@ -27,7 +27,7 @@
 
 <section class="card" id="prefixes">
   <div class="card-head"><h2>Sweep per prefix</h2></div>
-  <table class="list compact"><thead><tr><th>Prefix</th><th>VLAN</th><th>Sweep</th></tr></thead><tbody>
+  <table class="list flat"><thead><tr><th>Prefix</th><th>VLAN</th><th>Sweep</th></tr></thead><tbody>
   {% for p in prefixes %}<tr><td>{{ p.prefix }}</td><td>{{ p.vlan.vid ~ ' ' ~ p.vlan.name if p.vlan else '—' }}</td>
   <td><form method="post" action="{{ url_for('manage.toggle_sweep', pid=p.id) }}" class="inline-form">{{ csrf() }}<button class="btn small {{ 'primary' if p.sweep_enabled }}" type="submit">{{ 'on' if p.sweep_enabled else 'off' }}</button></form></td></tr>{% endfor %}
   </tbody></table>

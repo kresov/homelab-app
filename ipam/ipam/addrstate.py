@@ -112,7 +112,9 @@ def classify(host: str, claims: list[IpAddress], obs: list[Observation], triage:
         owners = ", ".join(c.owner_name or f"{c.source} claim" for c in claims)
         info.reasons.append(f"claimed {len(claims)} times: {owners}")
     macs = {o.mac for o in recent if o.mac}
-    if len(macs) > 1:
+    if len(macs) > 1 and not shared:
+        # (shared: the address moves between machines, so more than one MAC on it is expected, e.g. a keepalived
+        # VIP on docker-01/02/03; the check below still flags a MAC that matches none of the documented ones)
         info.reasons.append(f"seen with {len(macs)} different MACs: {', '.join(sorted(macs))}")
     claimed_macs = {c.interface.mac for c in claims if c.interface and c.interface.mac}
     if claimed_macs and macs and not macs & claimed_macs:

@@ -1,4 +1,4 @@
-"""homelab shell: the sidebar script and stylesheet every app loads, the app registry and the overview page."""
+"""homelab shell: the sidebar script and stylesheet every app loads, the app registry and the dashboard."""
 from pathlib import Path
 
 from flask import Flask
@@ -20,4 +20,7 @@ def create_app(config: dict | None = None) -> Flask:
     from . import views
     app.register_blueprint(views.bp)
     views.register_errors(app)
+    if not app.config.get("TESTING"):
+        from . import launcher
+        launcher.ensure_checker()
     return app
