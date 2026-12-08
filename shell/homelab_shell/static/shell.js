@@ -5,12 +5,11 @@
 
    Sidebar: Dashboard (/) first, then one row per app. An app row is a button that expands the app's pages in place;
    the current app's pages come from the page's embedded menu, the others' from <prefix>api/menu, fetched the first
-   time they are opened. Which apps are open is remembered per browser (localStorage "homelab-nav-open"). */
+   time they are opened. Only the current app starts open; apps expanded on a page fold away when you navigate. */
 (function (root) {
   "use strict";
 
   var MODE_KEY = "homelab-mode";          // "light" | "dark"; absent (or "auto") = follow the system
-  var OPEN_KEY = "homelab-nav-open";      // JSON list of app keys whose pages are expanded
 
   /* SVG path data, 24x24, stroked. certs' and ipam's nav_icons, plus the top level and stackctl's views. */
   var ICONS = {
@@ -248,13 +247,6 @@
     try { return JSON.parse(el.textContent); } catch (e) { return null; }
   }
 
-  function loadOpen() {
-    try { var v = JSON.parse(localStorage.getItem(OPEN_KEY) || "[]"); return Array.isArray(v) ? v : []; } catch (e) { return []; }
-  }
-  function saveOpen(list) {
-    try { localStorage.setItem(OPEN_KEY, JSON.stringify(list)); } catch (e) { /* just this page */ }
-  }
-
   /* <prefix>api/menu, once per page per app; the dashboard and the sidebar share the promise. */
   var menuFetches = {};
   function fetchMenu(app) {
@@ -298,7 +290,6 @@
       return;
     }
     if (isOpen) state.open.splice(i, 1); else state.open.push(key);
-    saveOpen(state.open);
     render();
     if (!isOpen) ensureMenu(app);
   }
@@ -307,9 +298,9 @@
     state.apps = root.HOMELAB_APPS || [];
     state.key = (document.body && document.body.getAttribute("data-shell-app")) || "home";
     state.menu = state.key === "home" ? null : readMenu();
-    state.open = loadOpen().filter(function (k) { return state.apps.some(function (a) { return a.key === k; }); });
+    state.open = [];  // only the current app starts open
+    try { localStorage.removeItem("homelab-nav-open"); } catch (e) { /* private window */ }  // key used before 2026-12-08
     render();
-    state.apps.forEach(function (a) { if (state.open.indexOf(a.key) >= 0) ensureMenu(a); });
 
     var overview = document.getElementById("shell-overview");
     if (overview && root.Promise) {
@@ -346,7 +337,7 @@
       if (input) { ev.preventDefault(); input.focus(); if (input.select) input.select(); }
     }
   });
-  // another tab changed the theme or the open apps
+  // another tab changed the theme
   root.addEventListener && root.addEventListener("storage", function (ev) {
     if (ev.key === MODE_KEY) paintMode();
   });

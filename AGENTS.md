@@ -15,7 +15,7 @@ Stack files, Traefik routing (`proxy-int/dynamic/*.yml`) and the deploy workflow
 
 The shell owns `/` and `/shell/...` (`/shell/api/status` is the launcher's probe results). Prefixes are exactly `/docker`, `/certs`, `/ipam`. No login.
 
-The sidebar: Dashboard first, then one row per app. A row expands the app's pages in place (the current app's from the page's embedded menu, the others' from `<prefix>api/menu` on first open); which apps are open is kept in `localStorage["homelab-nav-open"]`.
+The sidebar: Dashboard first, then one row per app. A row expands the app's pages in place (the current app's from the page's embedded menu, the others' from `<prefix>api/menu` on first open). Only the current app starts open: apps expanded on one page fold away when you go to another app (nothing is remembered).
 
 ## The menu contract
 
