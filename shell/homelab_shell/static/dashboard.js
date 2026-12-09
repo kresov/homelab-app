@@ -11,14 +11,6 @@
   };
   const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
-  // ---- clock ----
-  const when = $("#when");
-  const tick = () => {
-    const d = new Date();
-    when.textContent = d.toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" }) +
-      " · " + d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
-  };
-  tick(); setInterval(tick, 15000);
 
   // ---- Docker nodes ----
   const NODE_POLL_MS = 20000;
