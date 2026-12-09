@@ -923,6 +923,31 @@ def compute_stacks(cluster):
     return {"stacks": out}, 200
 
 
+# A node whose metrics or usage fetch failed answers with that error for METRICS_BACKOFF
+# seconds without being tried again: a host that is off or booting costs one timeout
+# (up to ~10 s) per 30 s instead of one on every poll. Nodes Swarm reports Down aren't
+# fetched at all.
+METRICS_BACKOFF = 30
+_metrics_fail = {}  # (kind, cluster, hostname) -> (retry_at, error result)
+_metrics_fail_guard = threading.Lock()
+
+
+def with_backoff(key, fn, failed):
+    """Return fn(), unless the node failed less than METRICS_BACKOFF s ago: then its last
+    failed result. failed(result) says whether a result is a failure."""
+    with _metrics_fail_guard:
+        hit = _metrics_fail.get(key)
+    if hit and time.time() < hit[0]:
+        return hit[1]
+    result = fn()
+    with _metrics_fail_guard:
+        if failed(result):
+            _metrics_fail[key] = (time.time() + METRICS_BACKOFF, result)
+        else:
+            _metrics_fail.pop(key, None)
+    return result
+
+
 def compute_nodes(cluster):
     raw, err = docker_api(cluster, "/nodes")
     if raw is None:
@@ -936,7 +961,10 @@ def compute_nodes(cluster):
         ip = ip_map.get(hostname)
         if not ip:
             return {"error": "no known IP for this node"}
-        return get_metrics(hostname, ip)
+        if n.get("Status") == "Down":
+            return {"error": "node down"}
+        return with_backoff(("metrics", cluster, hostname), lambda: get_metrics(hostname, ip),
+                            lambda m: "error" in m)
 
     with ThreadPoolExecutor(max_workers=max(len(nodes), 1)) as pool:
         for n, m in zip(nodes, pool.map(fetch, nodes)):
@@ -952,11 +980,17 @@ def compute_usage(cluster):
     fetch = get_cadvisor_usage if cluster == "internal" else get_docker_stats_usage
     nodes = NODE_IPS.get(cluster, {})
     per_node = {}
+    raw, _ = docker_api(cluster, "/nodes", timeout=5)
+    down = {(n.get("Description") or {}).get("Hostname") for n in raw or []
+            if (n.get("Status") or {}).get("State") == "down"}
 
     def one(item):
         hostname, ip = item
+        if hostname in down:
+            return hostname, {}, "node down"
         u = {}
-        return hostname, u, fetch(cluster, hostname, ip, u)
+        err = with_backoff(("usage", cluster, hostname), lambda: fetch(cluster, hostname, ip, u), bool)
+        return hostname, u, err
 
     with ThreadPoolExecutor(max_workers=max(len(nodes), 1)) as pool:
         results = list(pool.map(one, nodes.items()))

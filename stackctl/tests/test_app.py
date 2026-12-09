@@ -159,3 +159,34 @@ def test_menu_waiting_for_node_is_not_unhealthy(client, monkeypatch):
     assert {"label": "Unhealthy", "value": 2, "level": "due"} in m["summary"]   # one real failure per cluster
     assert {"label": "Waiting for node", "value": 2, "level": "muted"} in m["summary"]
     assert [i["badge"] for i in m["items"]] == [2, 1, 1]
+
+
+def test_nodes_skip_down_node_and_back_off(monkeypatch):
+    raw = [{"ID": "1", "Description": {"Hostname": "a"}, "Status": {"State": "down"}, "Spec": {"Availability": "active"}},
+           {"ID": "2", "Description": {"Hostname": "b"}, "Status": {"State": "ready"}, "Spec": {"Availability": "active"}}]
+    calls = []
+    monkeypatch.setattr(app_module, "docker_api", lambda c, p, timeout=10, host=None: (raw, None))
+    monkeypatch.setitem(app_module.NODE_IPS, "dmz", {"a": "10.9.9.1", "b": "10.9.9.2"})
+    monkeypatch.setattr(app_module, "get_dmz_node_metrics", lambda h, ip: calls.append(h) or {"error": "timed out"})
+    app_module._metrics_fail.clear()
+    for _ in range(2):
+        nodes = {n["Hostname"]: n["metrics"] for n in app_module.compute_nodes("dmz")[0]["nodes"]}
+    assert nodes == {"a": {"error": "node down"}, "b": {"error": "timed out"}}
+    assert calls == ["b"]   # a is never fetched; b failed once, then backs off
+
+
+def test_usage_skips_down_node(monkeypatch):
+    raw = [{"Description": {"Hostname": "a"}, "Status": {"State": "down"}},
+           {"Description": {"Hostname": "b"}, "Status": {"State": "ready"}}]
+    calls = []
+    monkeypatch.setattr(app_module, "docker_api", lambda c, p, timeout=10, host=None: (raw, None))
+    monkeypatch.setitem(app_module.NODE_IPS, "dmz", {"a": "10.9.9.1", "b": "10.9.9.2"})
+
+    def fetch(c, h, ip, u):
+        calls.append(h)
+        u["svc"] = {"cpu_pct": 1.0, "mem_bytes": 5, "tasks": 1}
+    monkeypatch.setattr(app_module, "get_docker_stats_usage", fetch)
+    app_module._metrics_fail.clear()
+    payload, status = app_module.compute_usage("dmz")
+    assert status == 200 and calls == ["b"] and payload["errors"] == {"a": "node down"}
+    assert payload["usage"]["svc"]["mem_bytes"] == 5
