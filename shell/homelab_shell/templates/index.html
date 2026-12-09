@@ -27,7 +27,7 @@
     </header>
     <main class="page">
       <!-- at a glance: one strip, every card links into its app -->
-      <section class="sec glance" id="sec-glance" aria-label="At a glance">
+      <section class="sec glance-wrap" id="sec-glance" aria-label="At a glance"><div class="glance">
         <div class="kpis" id="shell-overview">
           {% for a in apps %}<a class="kpi shell-card" href="{{ a.prefix }}"><span class="label"><span>{{ a.label }}</span></span><span class="meta">loading…</span></a>{% endfor %}
         </div>
@@ -39,7 +39,7 @@
           <span class="cluster-title"><span class="cdot dmz"></span><b>docker-dmz</b><span class="cmeta"></span></span>
           <span class="hl-nodes"><span class="gn-note">Loading nodes…</span></span>
         </a>
-      </section>
+      </div></section>
 
       <section class="sec" id="sec-launch" aria-labelledby="h-launch">
         <div class="sec-head">
