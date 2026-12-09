@@ -197,7 +197,8 @@
     var up = fmtUptime(m.uptime_s);
     var body;
     if (m.error) {
-      body = '<div class="hl-node-err" title="' + esc(m.error) + '">' + (/no known IP/i.test(m.error) ? "no known IP for this node" : "metrics unreachable") + "</div>";
+      var why = n.Status === "Down" ? "node down" : /no known IP/i.test(m.error) ? "no known IP for this node" : "metrics unreachable";
+      body = '<div class="hl-node-err" title="' + esc(m.error) + '">' + why + "</div>";
     } else {
       body = '<div class="hl-stats">' +
         stat("CPU", m.cpu_used_pct, approx, m.containers !== null && m.containers !== undefined ? esc(m.containers) + " containers" : "") +

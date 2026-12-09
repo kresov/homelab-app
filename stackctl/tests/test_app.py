@@ -128,3 +128,24 @@ def test_running_ignores_tasks_on_down_node(monkeypatch):
     payload, status = app_module.compute_stacks("dmz")
     row = payload["stacks"][0]["services"][0]
     assert status == 200 and (row["Running"], row["Desired"]) == (1, 1)
+
+
+def test_unplaceable_task_is_reported(monkeypatch):
+    svc = {"ID": "s1", "Spec": {"Name": "proxy_traefik", "Labels": {"com.docker.stack.namespace": "proxy"},
+                                "Mode": {"Replicated": {"Replicas": 3}}},
+           "ServiceStatus": {"RunningTasks": 2, "DesiredTasks": 3}}
+    nodes = [{"ID": "n2", "Description": {"Hostname": "b"}, "Status": {"State": "ready"}},
+             {"ID": "n3", "Description": {"Hostname": "c"}, "Status": {"State": "ready"}}]
+    err = "no suitable node (max replicas per node limit exceed)"
+    tasks = [{"ServiceID": "s1", "NodeID": "n2", "Status": {"State": "running"}},
+             {"ServiceID": "s1", "NodeID": "n3", "Status": {"State": "running"}},
+             {"ServiceID": "s1", "Status": {"State": "pending", "Err": err}}]
+    monkeypatch.setattr(app_module, "swarm_snapshot", lambda c: (([svc], None), (tasks, None), (nodes, None)))
+    monkeypatch.setattr(app_module, "traefik_file_routes", lambda c: {})
+    row = app_module.compute_stacks("dmz")[0]["stacks"][0]["services"][0]
+    assert (row["Running"], row["Desired"], row["Unplaceable"]) == (2, 3, err)
+
+
+def test_template_has_waiting_for_node_state():
+    html = TEMPLATE.read_text(encoding="utf-8")
+    assert "'waiting for node'" in html and "st-waiting-for-node" in html

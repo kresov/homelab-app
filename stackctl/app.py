@@ -884,6 +884,13 @@ def compute_stacks(cluster):
     running = None if tasks is None else Counter(
         t.get("ServiceID") for t in tasks
         if (t.get("Status") or {}).get("State") == "running" and t.get("NodeID") not in down)
+    # Tasks the scheduler can't place (e.g. max replicas per node with a node down): the
+    # service is short because it waits for a node, not because it is converging or failing.
+    unplaceable = {}
+    for t in tasks or []:
+        st = t.get("Status") or {}
+        if st.get("State") == "pending" and "no suitable node" in (st.get("Err") or ""):
+            unplaceable.setdefault(t.get("ServiceID"), st["Err"])
     nodes_by_svc = {}
     for t in tasks or []:
         h = hostnames.get(t.get("NodeID"))
@@ -899,6 +906,7 @@ def compute_stacks(cluster):
             continue  # created with `docker service create`, not part of a stack
         row = service_row(raw, running)
         row["Nodes"] = nodes_by_svc.get(row["ID"], [])
+        row["Unplaceable"] = unplaceable.get(row["ID"])
         row.update(service_ports(raw, file_routes))
         stacks.setdefault(ns, {"Name": ns, "services": [], "services_error": None})["services"].append(row)
 

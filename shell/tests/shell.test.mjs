@@ -109,7 +109,11 @@ test("nodeCard shows cpu, memory and load, flags trouble and escapes", () => {
   ok(h.includes("docker-01")); ok(h.includes("leader")); ok(h.includes("14.8")); ok(h.includes("2.77")); ok(h.includes("of 5.8 GB"));
   ok(h.includes('hl-stat crit')); ok(h.includes("up 67d"));
   const bad = nodeCard({ Hostname: "<x>", Status: "Down", Availability: "Active", metrics: { error: "no known IP" } });
-  ok(bad.includes("hl-node down")); ok(bad.includes("no known IP for this node")); ok(!bad.includes("<x>"));
+  ok(bad.includes("hl-node down")); ok(bad.includes(">node down<")); ok(!bad.includes("<x>"));
+  const noip = nodeCard({ Hostname: "y", Status: "Ready", Availability: "Active", metrics: { error: "no known IP" } });
+  ok(noip.includes("no known IP for this node"));
+  const gone = nodeCard({ Hostname: "z", Status: "Ready", Availability: "Active", metrics: { error: "timed out" } });
+  ok(gone.includes("metrics unreachable"));
 });
 test("ICONS covers the top level, certs, ipam and stackctl names", () => {
   for (const k of ["docker", "cert", "ipam", "all", "internal", "dmz", "home", "box", "radar", "plus", "import", "clock", "gear", "moon",
