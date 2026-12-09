@@ -236,21 +236,37 @@ body { margin: 0; background: var(--bg); color: var(--ink); font: 14.5px/1.5 var
 .shell-home .cluster-title .cdot.dmz { background: var(--c4); }
 .shell-home .cluster.stale .hl-nodes { opacity: .55; filter: grayscale(.5); }
 
-/* dashboard: compact stats widgets (stackctl's pages keep the full-size cards) */
+/* dashboard overview band: app summaries + both clusters, side by side on wide screens, stacked on narrow ones.
+   Compact widgets here only; stackctl's pages keep the full-size node cards. */
 .shell-home .sec { margin-top: 20px; }
+.shell-home .overview { display: grid; gap: 0 24px; }
+.shell-home .sec[hidden] { display: none; }
 .shell-home .kpis { gap: 10px; }
-.shell-home .kpi { gap: 4px; padding: 10px 14px; }
+.shell-home .kpi { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 4px 14px; padding: 10px 14px; }
+.shell-home .kpi .shell-sums, .shell-home .kpi > .meta { margin-left: auto; }
 .shell-home .shell-sum b { font-size: 16px; }
-.shell-home .clusters { gap: 14px; }
+.shell-home .clusters { grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); gap: 14px 24px; }
 .shell-home .cluster-title { margin-bottom: 6px; }
-.shell-home .hl-nodes { grid-template-columns: repeat(auto-fill, minmax(min(100%, 220px), 1fr)); gap: 10px; }
-.shell-home .hl-node { padding: 10px 12px; }
-.shell-home .hl-node-head { margin-bottom: 6px; }
+/* a node is one line: name, tags and uptime on the left, CPU / memory / load on the right */
+.shell-home .hl-nodes { grid-template-columns: 1fr; gap: 8px; }
+.shell-home .hl-node { display: grid; grid-template-columns: minmax(150px, 1fr) minmax(0, 1.5fr); align-items: center; gap: 6px 16px; padding: 8px 12px; }
+.shell-home .hl-node-head { margin: 0; }
 .shell-home .hl-host { font-size: 14px; }
-.shell-home .hl-stats { gap: 10px; }
-.shell-home .hl-stat .value { font-size: 16px; }
+.shell-home .hl-stats { grid-template-columns: 1fr 1fr minmax(56px, .6fr); gap: 12px; }
+.shell-home .hl-stat { display: grid; grid-template-columns: auto 1fr; align-items: baseline; column-gap: 6px; row-gap: 0; }
+.shell-home .hl-stat .value { font-size: 15px; text-align: right; }
 .shell-home .hl-stat .value small { font-size: 11px; }
-.shell-home .hl-bar { height: 4px; margin: 3px 0 2px; }
+.shell-home .hl-stat .hl-bar, .shell-home .hl-stat .meta { grid-column: 1 / -1; }
+.shell-home .hl-bar { height: 4px; margin: 3px 0 1px; }
+.shell-home .hl-stat .meta { font-size: 11px; }
+@media (min-width: 1700px) {
+  .shell-home .overview { grid-template-columns: minmax(300px, 1fr) minmax(0, 2fr); }
+  .shell-home .overview #sec-apps { display: flex; flex-direction: column; }
+  .shell-home .overview .kpis { flex: 1; grid-template-columns: 1fr; grid-auto-rows: 1fr; }
+}
+@media (max-width: 560px) {
+  .shell-home .hl-node { grid-template-columns: 1fr; }
+}
 .shell-home .note { padding: 14px 16px; border: 1px dashed var(--line); border-radius: var(--radius); color: var(--muted); font-size: 13px; }
 .shell-home .note.err { color: var(--warn); }
 
