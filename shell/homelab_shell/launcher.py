@@ -81,6 +81,8 @@ APPS = [
     {"id": "dns-02", "name": "dns-02", "sub": "Technitium, not in prod", "icon": "T2", "logo": "technitium.svg", "url": "https://dns-02.home.vinscak.net:53443/", "sec": "network", "net": "VLAN 101"},
     {"id": "guacamole", "name": "Guacamole", "sub": "surf-01 remote desktop", "icon": "GC", "logo": "apacheguacamole.svg", "url": "http://surf-01.home.vinscak.net:8080/guacamole/", "sec": "network", "net": "VLAN 100"},
     {"id": "boundary", "name": "Boundary", "sub": "surf-01 access broker", "icon": "BD", "logo": "hashicorp.svg", "url": "https://surf-01.home.vinscak.net:9200/", "sec": "network", "net": "VLAN 100"},
+    {"id": "openspeedtest", "name": "OpenSpeedTest", "sub": "LAN speed test", "icon": "OS", "color": "#2b7bb9", "logo": None, "url": "https://openspeedtest.home.vinscak.net", "sec": "network", "net": "VLAN 100"},
+    {"id": "librespeed", "name": "LibreSpeed", "sub": "LAN speed test", "icon": "LS", "color": "#3a8f5c", "logo": None, "url": "https://librespeed.home.vinscak.net", "sec": "network", "net": "VLAN 100"},
 
     # Lab targets
     {"id": "dvwa", "name": "DVWA", "sub": "Vulnerable web app", "icon": "WA", "color": "#a3483c", "logo": None, "url": "https://dvwa.vinscak.net", "sec": "lab", "net": "DMZ"},
