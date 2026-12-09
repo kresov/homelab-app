@@ -235,6 +235,22 @@ body { margin: 0; background: var(--bg); color: var(--ink); font: 14.5px/1.5 var
 .shell-home .cluster-title .cdot { width: 8px; height: 8px; border-radius: 50%; background: var(--c3); }
 .shell-home .cluster-title .cdot.dmz { background: var(--c4); }
 .shell-home .cluster.stale .hl-nodes { opacity: .55; filter: grayscale(.5); }
+
+/* dashboard: compact stats widgets (stackctl's pages keep the full-size cards) */
+.shell-home .sec { margin-top: 20px; }
+.shell-home .kpis { gap: 10px; }
+.shell-home .kpi { gap: 4px; padding: 10px 14px; }
+.shell-home .shell-sum b { font-size: 16px; }
+.shell-home .clusters { gap: 14px; }
+.shell-home .cluster-title { margin-bottom: 6px; }
+.shell-home .hl-nodes { grid-template-columns: repeat(auto-fill, minmax(min(100%, 220px), 1fr)); gap: 10px; }
+.shell-home .hl-node { padding: 10px 12px; }
+.shell-home .hl-node-head { margin-bottom: 6px; }
+.shell-home .hl-host { font-size: 14px; }
+.shell-home .hl-stats { gap: 10px; }
+.shell-home .hl-stat .value { font-size: 16px; }
+.shell-home .hl-stat .value small { font-size: 11px; }
+.shell-home .hl-bar { height: 4px; margin: 3px 0 2px; }
 .shell-home .note { padding: 14px 16px; border: 1px dashed var(--line); border-radius: var(--radius); color: var(--muted); font-size: 13px; }
 .shell-home .note.err { color: var(--warn); }
 
