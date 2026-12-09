@@ -229,11 +229,13 @@ def service_row(svc, running_by_id):
     else:
         m = "replicated"
     status = svc.get("ServiceStatus") or {}
-    running = status.get("RunningTasks")
+    # Count running tasks ourselves: ServiceStatus.RunningTasks keeps counting tasks on a node
+    # that went Down (their last report was "running"), so a dead node showed services as 2/1.
+    # running_by_id is None only when /tasks failed; then fall back to Swarm's count.
+    running = running_by_id.get(svc.get("ID"), 0) if running_by_id is not None else status.get("RunningTasks")
     desired = status.get("DesiredTasks")
-    # ServiceStatus needs API >= 1.41; fall back to counting tasks.
     if running is None:
-        running = running_by_id.get(svc.get("ID"), 0)
+        running = 0
     if desired is None:
         desired = (mode.get("Replicated") or {}).get("Replicas", running)
     return {
@@ -794,7 +796,7 @@ def parse_request(*fields):
 
 # (view, sidebar label, sidebar icon, page title). "overview" is both clusters at a glance (nodes, what needs
 # attention, busiest stacks); internal and dmz are one cluster's nodes and full stack list.
-VIEWS = (("overview", "Overview", "overview", "Overview"), ("internal", "Internal", "internal", "docker-internal"),
+VIEWS = (("overview", "Overview", "home", "Overview"), ("internal", "Internal", "internal", "docker-internal"),
          ("dmz", "DMZ", "dmz", "docker-dmz"))
 
 
@@ -878,8 +880,10 @@ def compute_stacks(cluster):
         return {"error": err}, 502
 
     hostnames = {n.get("ID"): (n.get("Description") or {}).get("Hostname") for n in nodes or []}
-    running = Counter(t.get("ServiceID") for t in tasks or []
-                      if (t.get("Status") or {}).get("State") == "running")
+    down = {n.get("ID") for n in nodes or [] if (n.get("Status") or {}).get("State") != "ready"}
+    running = None if tasks is None else Counter(
+        t.get("ServiceID") for t in tasks
+        if (t.get("Status") or {}).get("State") == "running" and t.get("NodeID") not in down)
     nodes_by_svc = {}
     for t in tasks or []:
         h = hostnames.get(t.get("NodeID"))

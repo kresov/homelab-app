@@ -54,7 +54,7 @@ def test_embedded_menu_has_empty_summary(client):
     m = json.loads(raw.replace("\u0026", "&"))
     assert m["app"] == "docker" and m["summary"] == [] and m["settings"] is None
     assert [i["active"] for i in m["items"]] == [False, True, False]
-    assert [i["icon"] for i in m["items"]] == ["overview", "internal", "dmz"]
+    assert [i["icon"] for i in m["items"]] == ["home", "internal", "dmz"]
     assert [i["label"] for i in m["items"]] == ["Overview", "Internal", "DMZ"]
 
 
@@ -112,3 +112,19 @@ def test_form_post_refused(client):
 def test_cross_origin_post_refused(client):
     r = client.post("/api/remove", json={"cluster": "internal"}, headers={"Origin": "https://evil.example"})
     assert r.status_code == 403
+
+
+def test_running_ignores_tasks_on_down_node(monkeypatch):
+    # Swarm's ServiceStatus.RunningTasks still counts a dead node's last-known "running" task.
+    svc = {"ID": "s1", "Spec": {"Name": "web_web", "Labels": {"com.docker.stack.namespace": "web"},
+                                "Mode": {"Replicated": {"Replicas": 1}}},
+           "ServiceStatus": {"RunningTasks": 2, "DesiredTasks": 1}}
+    nodes = [{"ID": "n1", "Description": {"Hostname": "a"}, "Status": {"State": "down"}},
+             {"ID": "n2", "Description": {"Hostname": "b"}, "Status": {"State": "ready"}}]
+    tasks = [{"ServiceID": "s1", "NodeID": "n1", "Status": {"State": "running"}},
+             {"ServiceID": "s1", "NodeID": "n2", "Status": {"State": "running"}}]
+    monkeypatch.setattr(app_module, "swarm_snapshot", lambda c: (([svc], None), (tasks, None), (nodes, None)))
+    monkeypatch.setattr(app_module, "traefik_file_routes", lambda c: {})
+    payload, status = app_module.compute_stacks("dmz")
+    row = payload["stacks"][0]["services"][0]
+    assert status == 200 and (row["Running"], row["Desired"]) == (1, 1)
