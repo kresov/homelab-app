@@ -30,28 +30,18 @@
       up ? `up ${up}` : "",
     ].filter(Boolean).join(" · ");
   }
+  // a node's health: down, or hot by the higher of its CPU and memory use
+  function nodeLevel(n) {
+    if (!isReady(n)) return "due";
+    const m = n.metrics || {};
+    if (m.error) return "warn";
+    const peak = Math.max(m.cpu_used_pct ?? 0, m.mem_used_pct ?? 0);
+    return peak >= 90 ? "due" : peak >= 75 ? "warn" : "ok";
+  }
   function clusterValue(nodes) {
-    const ready = nodes.filter(isReady);
-    const down = nodes.filter((n) => !isReady(n));
-    let detail = "ready";
-    if (down.length) {
-      detail += ` · <span class="shell-sum due">${esc(down.map((n) => shortName(n.Hostname)).join(", "))} down</span>`;
-    } else {
-      // busiest: the node with the highest of its CPU and memory use
-      let best = null;
-      for (const n of ready) {
-        const m = n.metrics || {};
-        for (const [k, v] of [["CPU", m.cpu_used_pct], ["memory", m.mem_used_pct]]) {
-          if (v !== null && v !== undefined && (!best || v > best.v)) best = { v, k, n, approx: m.approx ? "~" : "" };
-        }
-      }
-      if (best) {
-        const lvl = best.v >= 90 ? " due" : best.v >= 75 ? " warn" : "";
-        detail += ` · busiest <span class="shell-sum${lvl}"><b>${esc(pctText(best.v, best.approx))}</b></span> <span class="nocase">${best.k}</span> on ${esc(shortName(best.n.Hostname))}`;
-      }
-    }
-    const lvl = down.length ? "due" : "ok";
-    return `<b class="seg-num ${lvl}">${ready.length}/${nodes.length}</b> ${detail}`;
+    const ready = nodes.filter(isReady).length;
+    const dots = nodes.map((n) => `<span class="nd ${nodeLevel(n)}" title="${esc(nodeLine(n))}"><i></i>${esc(shortName(n.Hostname))}</span>`).join("");
+    return `<span class="ndots">${dots}</span><b class="seg-num ${ready < nodes.length ? "due" : "ok"}">${ready}/${nodes.length}</b> ready`;
   }
   async function refreshCluster(box) {
     const c = box.dataset.cluster;
