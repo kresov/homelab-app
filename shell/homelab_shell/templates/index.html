@@ -31,13 +31,11 @@
         <div class="kpis" id="shell-overview">
           {% for a in apps %}<a class="kpi shell-card" href="{{ a.prefix }}"><span class="label"><span>{{ a.label }}</span></span><span class="meta">loading…</span></a>{% endfor %}
         </div>
-        <a class="cluster" data-cluster="internal" href="/docker/internal">
-          <span class="cluster-title"><span class="cdot"></span><b>docker-internal</b><span class="cmeta"></span></span>
-          <span class="hl-nodes"><span class="gn-note">Loading nodes…</span></span>
+        <a class="seg cluster" data-cluster="internal" href="/docker/internal">
+          <span class="label"><span class="cdot"></span><span>docker-internal</span></span><span class="seg-val cval"><span class="meta">loading…</span></span>
         </a>
-        <a class="cluster" data-cluster="dmz" href="/docker/dmz">
-          <span class="cluster-title"><span class="cdot dmz"></span><b>docker-dmz</b><span class="cmeta"></span></span>
-          <span class="hl-nodes"><span class="gn-note">Loading nodes…</span></span>
+        <a class="seg cluster" data-cluster="dmz" href="/docker/dmz">
+          <span class="label"><span class="cdot dmz"></span><span>docker-dmz</span></span><span class="seg-val cval"><span class="meta">loading…</span></span>
         </a>
       </div></section>
 

@@ -1,6 +1,6 @@
 /* The dashboard (/): the clock line, the Docker node widgets and the launcher (status dots, pins, collapsible
-   sections, search, "down only", arrow keys). The app cards at the top are filled by shell.js (#shell-overview).
-   Node data: stackctl's GET /docker/api/nodes/<cluster>, drawn with shell.js nodeCard. Status: /shell/api/status. */
+   sections, search, "down only", arrow keys). The apps' status-bar segments are filled by shell.js (#shell-overview).
+   Node data: stackctl's GET /docker/api/nodes/<cluster>, one status-bar segment per cluster. Status: /shell/api/status. */
 (() => {
   "use strict";
   const $ = (s, el = document) => el.querySelector(s);
@@ -14,47 +14,60 @@
 
   // ---- Docker nodes ----
   const NODE_POLL_MS = 20000;
-  // one node as a small chip in the at-a-glance strip; the full numbers are in its tooltip
-  const pctLevel = (v) => (v === null || v === undefined ? "" : v >= 90 ? " crit" : v >= 75 ? " warn" : "");
+  // a cluster segment: "ready/total", then who is down or the busiest node; every node's numbers in the tooltip
   const pctText = (v, approx) => (v === null || v === undefined ? "–" : `${approx}${Math.round(v)}%`);
-  function glanceNode(n) {
-    n = n || {};
+  const isReady = (n) => n.Status === "Ready" && n.Availability === "Active";
+  const shortName = (h) => String(h ?? "?").replace(/^docker-(dmz-)?/, "");
+  function nodeLine(n) {
     const m = n.metrics || {};
-    const healthy = n.Status === "Ready" && n.Availability === "Active";
-    const leader = n.ManagerStatus === "Leader";
     const approx = m.approx ? "~" : "";
     const up = window.homelabUptime ? window.homelabUptime(m.uptime_s) : "";
-    const title = [
-      String(n.Hostname ?? "") + (leader ? " (leader)" : ""),
-      healthy ? "" : String(n.Status !== "Ready" ? n.Status : n.Availability),
-      m.error ? `metrics: ${m.error}` :
-        `CPU ${pctText(m.cpu_used_pct, approx)} · memory ${pctText(m.mem_used_pct, approx)}${m.mem_total_gb ? ` of ${m.mem_total_gb} GB` : ""}` +
-        ` · load ${m.load1 ?? "–"}${m.containers !== null && m.containers !== undefined ? ` · ${m.containers} containers` : ""}`,
+    return [
+      String(n.Hostname ?? "") + (n.ManagerStatus === "Leader" ? " (leader)" : ""),
+      isReady(n) ? "" : String(n.Status !== "Ready" ? n.Status : n.Availability).toLowerCase(),
+      m.error ? "no metrics" :
+        `CPU ${pctText(m.cpu_used_pct, approx)}, memory ${pctText(m.mem_used_pct, approx)}${m.mem_total_gb ? ` of ${m.mem_total_gb} GB` : ""}, load ${m.load1 ?? "–"}`,
       up ? `up ${up}` : "",
     ].filter(Boolean).join(" · ");
-    const stats = m.error ? '<span class="gn-err">no metrics</span>' :
-      `<span class="gn-v${pctLevel(m.cpu_used_pct)}">CPU <b>${esc(pctText(m.cpu_used_pct, approx))}</b></span>` +
-      `<span class="gn-v${pctLevel(m.mem_used_pct)}">MEM <b>${esc(pctText(m.mem_used_pct, approx))}</b></span>`;
-    const short = String(n.Hostname ?? "?").replace(/^docker-(dmz-)?/, "");
-    return `<span class="gnode${healthy ? "" : " down"}" title="${esc(title)}"><span class="gn-name"><span class="hl-dot${healthy ? "" : " bad"}"></span>` +
-      `${esc(short)}${leader ? '<span class="hl-tag">leader</span>' : ""}</span><span class="gn-stats">${stats}</span></span>`;
+  }
+  function clusterValue(nodes) {
+    const ready = nodes.filter(isReady);
+    const down = nodes.filter((n) => !isReady(n));
+    let detail = "ready";
+    if (down.length) {
+      detail += ` · <span class="shell-sum due">${esc(down.map((n) => shortName(n.Hostname)).join(", "))} down</span>`;
+    } else {
+      // busiest: the node with the highest of its CPU and memory use
+      let best = null;
+      for (const n of ready) {
+        const m = n.metrics || {};
+        for (const [k, v] of [["CPU", m.cpu_used_pct], ["memory", m.mem_used_pct]]) {
+          if (v !== null && v !== undefined && (!best || v > best.v)) best = { v, k, n, approx: m.approx ? "~" : "" };
+        }
+      }
+      if (best) {
+        const lvl = best.v >= 90 ? " due" : best.v >= 75 ? " warn" : "";
+        detail += ` · busiest <span class="shell-sum${lvl}"><b>${esc(pctText(best.v, best.approx))}</b></span> <span class="nocase">${best.k}</span> on ${esc(shortName(best.n.Hostname))}`;
+      }
+    }
+    const lvl = down.length ? "due" : "ok";
+    return `<b class="seg-num ${lvl}">${ready.length}/${nodes.length}</b> ${detail}`;
   }
   async function refreshCluster(box) {
     const c = box.dataset.cluster;
-    const grid = $(".hl-nodes", box), meta = $(".cmeta", box);
+    const val = $(".cval", box);
     try {
       const r = await fetch(`/docker/api/nodes/${c}`, { headers: { Accept: "application/json" }, signal: AbortSignal.timeout ? AbortSignal.timeout(15000) : undefined });
       const data = await r.json().catch(() => ({}));
       if (!Array.isArray(data.nodes)) throw new Error(data.error || `HTTP ${r.status}`);
       const nodes = [...data.nodes].sort((a, b) => String(a.Hostname).localeCompare(String(b.Hostname)));
-      grid.innerHTML = nodes.map(glanceNode).join("") || '<span class="gn-note">No nodes.</span>';
-      const ready = nodes.filter((n) => n.Status === "Ready" && n.Availability === "Active").length;
-      meta.textContent = `${ready}/${nodes.length} ready`;
+      val.innerHTML = nodes.length ? clusterValue(nodes) : '<span class="meta">no nodes</span>';
+      box.title = nodes.map(nodeLine).join("\n");
       box.classList.remove("stale");
     } catch (e) {
-      // keep the last good cards, dimmed; with none, say why
-      if ($(".gnode", grid)) { box.classList.add("stale"); meta.textContent = "unreachable"; }
-      else grid.innerHTML = `<span class="gn-note err" title="${esc(e.message || e)}">Couldn't load nodes</span>`;
+      // keep the last good value, dimmed; with none, say why
+      if ($(".seg-num", val)) { box.classList.add("stale"); box.title = `unreachable, showing last known: ${e.message || e}`; }
+      else { val.innerHTML = '<span class="meta err">unreachable</span>'; box.title = String(e.message || e); }
     }
   }
   const clusters = $$(".cluster[data-cluster]");

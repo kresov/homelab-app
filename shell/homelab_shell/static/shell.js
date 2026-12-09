@@ -161,13 +161,14 @@
       if (!r || r.status !== "fulfilled" || !r.value || typeof r.value !== "object") {
         return '<a class="kpi shell-card down" href="' + esc(app.prefix) + '">' + head + '<span class="meta">unavailable</span></a>';
       }
-      var rows = (r.value.summary || []).map(function (s) {
+      var rows = (r.value.summary || []).map(function (s, k) {
         var level = /^(ok|warn|due|muted)$/.test(s.level) ? s.level : "muted";
         var value = s.value === null || s.value === undefined ? "–" : s.value;
-        return '<span class="shell-sum ' + level + '"><b>' + esc(value) + "</b> " + esc(s.label) + "</span>";
-      }).join("");
-      return '<a class="kpi shell-card" href="' + esc(app.prefix) + '">' + head +
-        (rows ? '<span class="shell-sums">' + rows + "</span>" : '<span class="meta">open</span>') + "</a>";
+        return k === 0 ? '<b class="seg-num ' + level + '">' + esc(value) + "</b> " + esc(s.label)
+                       : '<span class="shell-sum ' + level + '"><b>' + esc(value) + "</b> " + esc(s.label) + "</span>";
+      });
+      return '<a class="kpi shell-card seg" href="' + esc(app.prefix) + '">' + head +
+        (rows.length ? '<span class="seg-val">' + rows.join('<span class="seg-sep"> · </span>') + "</span>" : '<span class="meta">open</span>') + "</a>";
     }).join("");
   }
 
