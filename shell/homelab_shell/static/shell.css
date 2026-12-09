@@ -250,11 +250,11 @@ body { margin: 0; background: var(--bg); color: var(--ink); font: 14.5px/1.5 var
 .shell-home .glance .shell-sums { gap: 2px 12px; }
 .shell-home .shell-sum b { font-size: 17px; }
 .shell-home .glance .cluster-title { margin: 0; }
-/* nodes: equal columns across the card, each in its own hairline outline */
+/* nodes: equal columns across the card, each in its own light dashed outline */
 .shell-home .glance .hl-nodes { display: grid; grid-template-columns: repeat(auto-fit, minmax(118px, 1fr)); gap: 8px; }
 .shell-home .gnode { display: flex; flex-direction: column; gap: 2px; min-width: 0; padding: 5px 10px; border-radius: 8px;
-  border: 1px solid var(--line); }
-.shell-home .gnode.down { border-color: color-mix(in srgb, var(--error) 55%, var(--line)); }
+  border: 1px dashed color-mix(in srgb, var(--muted) 35%, transparent); }
+.shell-home .gnode.down { border-color: color-mix(in srgb, var(--error) 60%, transparent); }
 .shell-home .gn-name { display: flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 650; }
 .shell-home .gn-name .hl-dot { width: 7px; height: 7px; }
 .shell-home .gn-name .hl-tag { font-size: 10px; padding: 0 6px; font-weight: 600; }
