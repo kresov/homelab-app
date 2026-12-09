@@ -900,6 +900,9 @@ async function api(path, opts) {
 }
 
 function isUnhealthy(svc) { return svc.Desired > 0 && svc.Running !== svc.Desired; }
+// Short only because Swarm can't place a task (no suitable node): waiting, not failing.
+function isWaiting(svc) { return isUnhealthy(svc) && !!svc.Unplaceable; }
+function isBad(svc) { return isUnhealthy(svc) && !svc.Unplaceable; }
 
 function fmtBytes(b) {
   if (b == null) return '&ndash;';
@@ -1057,9 +1060,11 @@ function renderHead(c) {
   const counts = $(`counts-${c}`);
   if (stacks) {
     const svcs = stacks.flatMap(s => s.services || []);
-    const bad = svcs.filter(isUnhealthy).length;
+    const bad = svcs.filter(isBad).length;
+    const waiting = svcs.filter(isWaiting).length;
     counts.innerHTML = `${stacks.length} stack${stacks.length === 1 ? '' : 's'} &middot; ${svcs.length} service${svcs.length === 1 ? '' : 's'}`
-      + (bad ? ` &middot; <span class="bad">${bad} unhealthy</span>` : '');
+      + (bad ? ` &middot; <span class="bad">${bad} unhealthy</span>` : '')
+      + (waiting ? ` &middot; ${waiting} waiting for node` : '');
   } else counts.textContent = '';
 
   const err = S.stacksErr[c] || S.nodesErr[c];
@@ -1185,7 +1190,7 @@ function renderStacks(c) {
   let html = '<div class="r-colhead" aria-hidden="true"><span>Stack</span><span>CPU</span><span>Memory</span><span>Actions</span></div>';
   for (const { s, agg, key } of rows) {
     const services = s.services || [];
-    const bad = services.filter(isUnhealthy).length;
+    const bad = services.filter(isBad).length;
     const nameHit = q && s.Name.toLowerCase().includes(q);
     const open = expanded.has(key) || (!!q && !nameHit);
     const stackAct = busy.get(`${c}|stack|${s.Name}`);
@@ -1229,7 +1234,7 @@ function renderStacks(c) {
       const stopped = svc.Desired === 0;
       const svcAct = busy.get(`${c}|svc|${svc.Name}`);
       const rowLock = lock || !!svcAct;
-      const cls = [isUnhealthy(svc) ? 'bad' : '', svcMatches(svc) ? 'match' : ''].filter(Boolean).join(' ');
+      const cls = [isBad(svc) ? 'bad' : '', svcMatches(svc) ? 'match' : ''].filter(Boolean).join(' ');
       const b = (act, kls, icon, label, disabled) => button({
         act, c, name: svc.Name, stack: s.Name, cls: kls, icon, label, title: `${label} ${svc.Name}`,
         disabled: rowLock || disabled, loading: svcAct === act || (act === 'svc-menu' && svcAct === 'svc-upgrade'),
@@ -1308,7 +1313,7 @@ async function refreshCluster(c) {
 // polling and refresh as soon as they become visible again.
 function nextPollDelay() {
   if (busy.size) return POLL_FAST_MS;
-  const converging = CLUSTERS.some(c => (S.stacks[c] || []).some(s => (s.services || []).some(isUnhealthy)));
+  const converging = CLUSTERS.some(c => (S.stacks[c] || []).some(s => (s.services || []).some(isBad)));
   return converging ? POLL_FAST_MS : POLL_MS;
 }
 
@@ -1737,7 +1742,8 @@ function setBadge(b, n) { b.hidden = !n; b.textContent = n || ''; }
 
 function renderShell() {
   const shown = CLUSTERS.includes(VIEW) ? [VIEW] : CLUSTERS;
-  const badOf = c => (S.stacks[c] || []).flatMap(s => s.services || []).filter(isUnhealthy).length;
+  const badOf = c => (S.stacks[c] || []).flatMap(s => s.services || []).filter(isBad).length;
+  const waitingOf = c => (S.stacks[c] || []).flatMap(s => s.services || []).filter(isWaiting).length;
   setBadge($('rnb-act'), unreadFails);
 
   const stacks = shown.flatMap(c => S.stacks[c] || []);
@@ -1745,6 +1751,7 @@ function renderShell() {
   const count = label => aggs.filter(a => a.label === label).length;
   const attention = aggs.filter(a => a.cls === 'mid').length;
   const bad = shown.reduce((a, c) => a + badOf(c), 0);
+  const waiting = shown.reduce((a, c) => a + waitingOf(c), 0);
   const nodes = shown.flatMap(c => S.nodes[c] || []);
   const ready = nodes.filter(n => n.Status === 'Ready' && n.Availability === 'Active').length;
   const busiest = nodes.filter(n => (n.metrics || {}).mem_used_pct != null)
@@ -1752,7 +1759,7 @@ function renderShell() {
   const shortHost = h => h.replace(/^docker-/, '');
   $('rStrip').innerHTML = `
     <div><span class="label">Stacks</span><span class="value">${stacks.length}<small>${count('running')} running &middot; ${count('stopped')} stopped</small></span></div>
-    <a href="#" data-r="attention" class="${attention ? 'is-due' : ''}${problemsOnly && !OVERVIEW ? ' on' : ''}" title="Show only stacks that need attention"><span class="label">Needs attention</span><span class="value">${attention}<small>${bad} unhealthy service${bad === 1 ? '' : 's'}</small></span></a>
+    <a href="#" data-r="attention" class="${attention ? 'is-due' : ''}${problemsOnly && !OVERVIEW ? ' on' : ''}" title="Show only stacks that need attention"><span class="label">Needs attention</span><span class="value">${attention}<small>${bad} unhealthy service${bad === 1 ? '' : 's'}${waiting ? ` &middot; ${waiting} waiting for node` : ''}</small></span></a>
     <div class="${nodes.length && ready < nodes.length ? 'is-due' : ''}"><span class="label">Nodes ready</span><span class="value">${nodes.length ? `${ready}/${nodes.length}` : '&ndash;'}</span></div>
     <div class="${busiest && busiest.metrics.mem_used_pct >= 90 ? 'is-warn' : ''}"><span class="label">Busiest node</span><span class="value">${busiest
       ? `${Math.round(busiest.metrics.mem_used_pct)}%<small>memory &middot; ${esc(shortHost(busiest.Hostname))}</small>` : '&ndash;'}</span></div>`;

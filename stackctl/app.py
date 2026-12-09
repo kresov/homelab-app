@@ -829,7 +829,7 @@ def _menu_summary():
 
     with ThreadPoolExecutor(max_workers=len(CLUSTERS)) as pool:
         results = dict(zip(CLUSTERS, pool.map(stacks_of, CLUSTERS)))
-    stacks = bad = 0
+    stacks = bad = waiting = 0
     unreachable, badges = [], {}
     for c, (payload, status) in results.items():
         if status != 200 or not isinstance(payload, dict) or "stacks" not in payload:
@@ -837,12 +837,18 @@ def _menu_summary():
             continue
         rows = payload["stacks"]
         stacks += len(rows)
-        badges[c] = sum(1 for s in rows for svc in s.get("services", [])
-                        if svc.get("Desired", 0) > 0 and svc.get("Running") != svc.get("Desired"))
+        short = [svc for s in rows for svc in s.get("services", [])
+                 if svc.get("Desired", 0) > 0 and svc.get("Running") != svc.get("Desired")]
+        # A service short only because Swarm can't place a task (no suitable node, e.g. a
+        # node is down) is waiting, not unhealthy: it gets its own muted count.
+        badges[c] = sum(1 for svc in short if not svc.get("Unplaceable"))
+        waiting += len(short) - badges[c]
         bad += badges[c]
     badges["overview"] = bad
     summary = [{"label": "Stacks", "value": stacks, "level": "ok"},
                {"label": "Unhealthy", "value": bad, "level": "due" if bad else "ok"}]
+    if waiting:
+        summary.append({"label": "Waiting for node", "value": waiting, "level": "muted"})
     summary += [{"label": f"{c} unreachable", "value": "!", "level": "warn"} for c in unreachable]
     return summary, badges
 

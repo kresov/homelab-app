@@ -149,3 +149,13 @@ def test_unplaceable_task_is_reported(monkeypatch):
 def test_template_has_waiting_for_node_state():
     html = TEMPLATE.read_text(encoding="utf-8")
     assert "'waiting for node'" in html and "st-waiting-for-node" in html
+
+
+def test_menu_waiting_for_node_is_not_unhealthy(client, monkeypatch):
+    svcs = [{"Desired": 3, "Running": 2, "Unplaceable": "no suitable node"}, {"Desired": 1, "Running": 0}]
+    monkeypatch.setattr(app_module, "compute_stacks", lambda c: ({"stacks": [{"Name": "a", "services": svcs}]}, 200))
+    app_module._cache.clear()
+    m = client.get("/api/menu", environ_base=P).json
+    assert {"label": "Unhealthy", "value": 2, "level": "due"} in m["summary"]   # one real failure per cluster
+    assert {"label": "Waiting for node", "value": 2, "level": "muted"} in m["summary"]
+    assert [i["badge"] for i in m["items"]] == [2, 1, 1]
