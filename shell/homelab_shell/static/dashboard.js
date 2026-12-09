@@ -14,6 +14,31 @@
 
   // ---- Docker nodes ----
   const NODE_POLL_MS = 20000;
+  // one node as a small chip in the at-a-glance strip; the full numbers are in its tooltip
+  const pctLevel = (v) => (v === null || v === undefined ? "" : v >= 90 ? " crit" : v >= 75 ? " warn" : "");
+  const pctText = (v, approx) => (v === null || v === undefined ? "–" : `${approx}${Math.round(v)}%`);
+  function glanceNode(n) {
+    n = n || {};
+    const m = n.metrics || {};
+    const healthy = n.Status === "Ready" && n.Availability === "Active";
+    const leader = n.ManagerStatus === "Leader";
+    const approx = m.approx ? "~" : "";
+    const up = window.homelabUptime ? window.homelabUptime(m.uptime_s) : "";
+    const title = [
+      String(n.Hostname ?? "") + (leader ? " (leader)" : ""),
+      healthy ? "" : String(n.Status !== "Ready" ? n.Status : n.Availability),
+      m.error ? `metrics: ${m.error}` :
+        `CPU ${pctText(m.cpu_used_pct, approx)} · memory ${pctText(m.mem_used_pct, approx)}${m.mem_total_gb ? ` of ${m.mem_total_gb} GB` : ""}` +
+        ` · load ${m.load1 ?? "–"}${m.containers !== null && m.containers !== undefined ? ` · ${m.containers} containers` : ""}`,
+      up ? `up ${up}` : "",
+    ].filter(Boolean).join(" · ");
+    const stats = m.error ? '<span class="gn-err">no metrics</span>' :
+      `<span class="gn-v${pctLevel(m.cpu_used_pct)}">CPU <b>${esc(pctText(m.cpu_used_pct, approx))}</b></span>` +
+      `<span class="gn-v${pctLevel(m.mem_used_pct)}">MEM <b>${esc(pctText(m.mem_used_pct, approx))}</b></span>`;
+    const short = String(n.Hostname ?? "?").replace(/^docker-(dmz-)?/, "");
+    return `<span class="gnode${healthy ? "" : " down"}" title="${esc(title)}"><span class="gn-name"><span class="hl-dot${healthy ? "" : " bad"}"></span>` +
+      `${esc(short)}${leader ? '<span class="hl-tag">leader</span>' : ""}</span><span class="gn-stats">${stats}</span></span>`;
+  }
   async function refreshCluster(box) {
     const c = box.dataset.cluster;
     const grid = $(".hl-nodes", box), meta = $(".cmeta", box);
@@ -22,14 +47,14 @@
       const data = await r.json().catch(() => ({}));
       if (!Array.isArray(data.nodes)) throw new Error(data.error || `HTTP ${r.status}`);
       const nodes = [...data.nodes].sort((a, b) => String(a.Hostname).localeCompare(String(b.Hostname)));
-      grid.innerHTML = nodes.map(window.homelabNodeCard).join("") || '<div class="note">No nodes.</div>';
+      grid.innerHTML = nodes.map(glanceNode).join("") || '<span class="gn-note">No nodes.</span>';
       const ready = nodes.filter((n) => n.Status === "Ready" && n.Availability === "Active").length;
       meta.textContent = `${ready}/${nodes.length} ready`;
       box.classList.remove("stale");
     } catch (e) {
       // keep the last good cards, dimmed; with none, say why
-      if ($(".hl-node", grid)) { box.classList.add("stale"); meta.textContent = "unreachable, showing last known"; }
-      else grid.innerHTML = `<div class="note err">Couldn't load nodes: ${esc(e.message || e)}</div>`;
+      if ($(".gnode", grid)) { box.classList.add("stale"); meta.textContent = "unreachable"; }
+      else grid.innerHTML = `<span class="gn-note err" title="${esc(e.message || e)}">Couldn't load nodes</span>`;
     }
   }
   const clusters = $$(".cluster[data-cluster]");
@@ -162,8 +187,7 @@
     empty.classList.toggle("show", !any);
     $("#empty-extra").textContent = downOnly && !raw ? "Every checked app is up." : "";
     // while searching, the launcher is what matters: the other sections step aside
-    $("#sec-apps").hidden = narrowing;
-    $("#sec-docker").hidden = narrowing;
+    $("#sec-glance").hidden = narrowing;
   }
   q.addEventListener("input", filter);
 

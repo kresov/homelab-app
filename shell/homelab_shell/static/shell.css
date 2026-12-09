@@ -228,7 +228,6 @@ body { margin: 0; background: var(--bg); color: var(--ink); font: 14.5px/1.5 var
 .shell-home .shell-sum.muted b { color: var(--muted); }
 
 /* the two Swarm clusters: a heading per cluster, its nodes below */
-.shell-home .clusters { display: grid; gap: 22px; }
 .shell-home .cluster-title { display: flex; align-items: center; gap: 8px; margin: 0 0 10px; font-size: 13px; color: var(--muted); }
 .shell-home .cluster-title b { color: var(--ink); font-size: 14px; font-weight: 650; }
 .shell-home .cluster-title a { margin-left: auto; font-size: 13px; }
@@ -236,39 +235,34 @@ body { margin: 0; background: var(--bg); color: var(--ink); font: 14.5px/1.5 var
 .shell-home .cluster-title .cdot.dmz { background: var(--c4); }
 .shell-home .cluster.stale .hl-nodes { opacity: .55; filter: grayscale(.5); }
 
-/* dashboard overview band: app summaries + both clusters, side by side on wide screens, stacked on narrow ones.
-   Compact widgets here only; stackctl's pages keep the full-size node cards. */
+/* dashboard "at a glance" strip: the app summaries and both clusters as one row of cards that fills the width and wraps
+   on narrow screens; every card links into its app. Scoped to .shell-home: stackctl's pages keep the full node cards. */
 .shell-home .sec { margin-top: 20px; }
-.shell-home .overview { display: grid; gap: 0 24px; }
 .shell-home .sec[hidden] { display: none; }
-.shell-home .kpis { gap: 10px; }
-.shell-home .kpi { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 4px 14px; padding: 10px 14px; }
-.shell-home .kpi .shell-sums, .shell-home .kpi > .meta { margin-left: auto; }
-.shell-home .shell-sum b { font-size: 16px; }
-.shell-home .clusters { grid-template-columns: repeat(auto-fit, minmax(min(100%, 480px), 1fr)); gap: 14px 24px; }
-.shell-home .cluster-title { margin-bottom: 6px; }
-/* a node is one line: name, tags and uptime on the left, CPU / memory / load on the right */
-.shell-home .hl-nodes { grid-template-columns: 1fr; gap: 8px; }
-.shell-home .hl-node { display: grid; grid-template-columns: minmax(230px, 1fr) minmax(0, 1.4fr); align-items: center; gap: 6px 16px; padding: 8px 12px; }
-.shell-home .hl-node-head { margin: 0; }
-/* the host name never truncates; the uptime gives way first */
-.shell-home .hl-host { font-size: 14px; flex: none; overflow: visible; }
-.shell-home .hl-up { min-width: 0; flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; }
-.shell-home .hl-stats { grid-template-columns: 1fr 1fr minmax(56px, .6fr); gap: 12px; }
-.shell-home .hl-stat { display: grid; grid-template-columns: auto 1fr; align-items: baseline; column-gap: 6px; row-gap: 0; }
-.shell-home .hl-stat .value { font-size: 15px; text-align: right; }
-.shell-home .hl-stat .value small { font-size: 11px; }
-.shell-home .hl-stat .hl-bar, .shell-home .hl-stat .meta { grid-column: 1 / -1; }
-.shell-home .hl-bar { height: 4px; margin: 3px 0 1px; }
-.shell-home .hl-stat .meta { font-size: 11px; }
-@media (min-width: 1700px) {
-  .shell-home .overview { grid-template-columns: minmax(440px, 1fr) minmax(0, 3fr); }
-  .shell-home .overview #sec-apps { display: flex; flex-direction: column; }
-  .shell-home .overview .kpis { flex: 1; grid-template-columns: 1fr; grid-auto-rows: 1fr; }
-}
-@media (max-width: 560px) {
-  .shell-home .hl-node { grid-template-columns: 1fr; }
-}
+.shell-home .glance { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 0; }
+.shell-home .glance .kpis { display: contents; }
+.shell-home .glance .kpi, .shell-home .glance .cluster { flex: 1 1 150px; min-width: 0; min-height: 76px; display: flex; flex-direction: column;
+  justify-content: center; gap: 6px; padding: 10px 14px; background: var(--surface); border: 1px solid var(--line);
+  border-radius: var(--radius); box-shadow: var(--shadow); color: var(--ink); }
+.shell-home .glance .cluster { flex: 1.6 1 280px; }
+.shell-home .glance a.cluster:hover { border-color: var(--accent); }
+.shell-home .glance .kpi .label { font-size: 14px; }
+.shell-home .glance .shell-sums { gap: 2px 12px; }
+.shell-home .shell-sum b { font-size: 17px; }
+.shell-home .glance .cluster-title { margin: 0; }
+.shell-home .glance .hl-nodes { display: flex; flex-wrap: wrap; gap: 6px 18px; }
+.shell-home .gnode { display: inline-flex; flex-direction: column; gap: 1px; min-width: 0; }
+.shell-home .gn-name { display: flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 650; }
+.shell-home .gn-name .hl-dot { width: 7px; height: 7px; }
+.shell-home .gn-name .hl-tag { font-size: 10px; padding: 0 6px; font-weight: 600; }
+.shell-home .gnode.down .gn-name { color: var(--error); }
+.shell-home .gn-stats { display: flex; gap: 10px; font-size: 11.5px; color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.shell-home .gn-v b { color: var(--ink); font-weight: 650; }
+.shell-home .gn-v.warn b { color: var(--warn); }
+.shell-home .gn-v.crit b { color: var(--error); }
+.shell-home .gn-err { color: var(--warn); }
+.shell-home .gn-note { font-size: 12.5px; color: var(--muted); }
+.shell-home .gn-note.err { color: var(--warn); }
 .shell-home .note { padding: 14px 16px; border: 1px dashed var(--line); border-radius: var(--radius); color: var(--muted); font-size: 13px; }
 .shell-home .note.err { color: var(--warn); }
 
