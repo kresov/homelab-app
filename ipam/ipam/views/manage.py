@@ -518,7 +518,7 @@ def activity():
     types = sorted({t for (t,) in db.session.query(ChangeLog.object_type).distinct()})
     return render(ListSpec(
         title="Activity", endpoint="manage.activity",
-        lede="Every change, from the import, the UI and the API. Client IPs aren't real yet: Traefik replaces them (Homelab TODO).",
+        lede="Every change, from the import, the UI and the API. Client IPs aren't real yet: Traefik replaces them (Homelab TODO 10007).",
         rows=lambda: ChangeLog.query.order_by(ChangeLog.id.desc()).limit(5000).all(),
         search=lambda c: f"{c.object_repr} {c.object_type} {c.action}",
         filters=[Filter("actor", "Actor", [("import", "import"), ("ui", "ui"), ("api", "api")], lambda c, v: c.actor == v),
@@ -531,6 +531,6 @@ def activity():
                    html=lambda c: chip(c.action, {"delete": "due", "merge": "books"}.get(c.action, ""))),
             Column("object", "Object", lambda c: f"{c.object_type} {c.object_repr}"),
             Column("client", "Client IP", lambda c: c.client_ip, optional=True,
-                   html=lambda c: Markup('<span class="muted" title="not the real client yet (Homelab TODO)">{}</span>').format(c.client_ip or "—")),
+                   html=lambda c: Markup('<span class="muted" title="not the real client yet (Homelab TODO 10007)">{}</span>').format(c.client_ip or "—")),
         ],
     ))
