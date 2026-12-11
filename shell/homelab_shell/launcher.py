@@ -29,6 +29,7 @@ APPS = [
     # My apps
     {"id": "rss", "name": "RSS", "sub": "Red Shirt Security books", "icon": "RSS", "color": "#d62a2f", "logo": None, "url": "https://rss.home.vinscak.net", "sec": "mine", "net": "VLAN 100"},
     {"id": "nogosmet", "name": "Nogosmet", "sub": "Football stats", "icon": "NG", "color": "#2f7d4f", "logo": None, "url": "https://nogosmet.vinscak.net", "sec": "mine", "net": "DMZ"},
+    {"id": "share", "name": "Share", "sub": "KB & file sharing admin", "icon": "SH", "color": "#2b6cb0", "logo": None, "url": "https://share.home.vinscak.net/admin/", "sec": "mine", "net": "DMZ"},
     {"id": "homeassistant", "name": "Home Assistant", "sub": "Home automation", "icon": "HA", "logo": "homeassistant.svg", "url": "https://homeassistant.home.vinscak.net", "sec": "mine", "net": "VLAN 100"},
     {"id": "openwebui", "name": "Open WebUI", "sub": "Local LLM chat", "icon": "OW", "logo": "open-webui.svg", "url": "http://openwebui.home.vinscak.net:8080", "sec": "mine", "net": "VLAN 100"},
     {"id": "openclaw", "name": "OpenClaw", "sub": "AI agent", "icon": "OC", "logo": "openclaw.svg", "url": "https://openclaw.home.vinscak.net", "sec": "mine", "net": "VLAN 90"},
