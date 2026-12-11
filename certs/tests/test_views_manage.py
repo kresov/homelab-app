@@ -193,7 +193,7 @@ def test_activity_lists_events_and_ip_note(client):
     audit.record("import")
     db.session.commit()
     body = client.get("/activity").get_data(as_text=True)
-    assert "TODO #44" in body and "watch" in body and "import" in body
+    assert "no real client IPs yet" in body and "watch" in body and "import" in body
     body = client.get("/activity?action=import").get_data(as_text=True)
     assert "import" in body and '<span class="chip">watch</span>' not in body
     assert client.get("/activity?action=%00junk").status_code == 200

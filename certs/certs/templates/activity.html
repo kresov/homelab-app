@@ -9,7 +9,7 @@
 {% if events %}
 <div class="table-scroll">
 <table class="list">
-  <thead><tr><th>Time</th><th>Action</th><th>Certificate</th><th>Detail</th><th class="muted" title="Every request arrives from the proxy until TODO #44">Client IP</th></tr></thead>
+  <thead><tr><th>Time</th><th>Action</th><th>Certificate</th><th>Detail</th><th class="muted" title="Every request arrives from the proxy until real client IPs are in place (Homelab TODO)">Client IP</th></tr></thead>
   <tbody>{% for ev in events %}
     <tr><td>{{ ev.time|local }}</td><td><span class="chip">{{ ev.action }}</span></td>
     <td>{% if ev.certificate_id %}<a href="{{ url_for('inventory.certificate', cid=ev.certificate_id) }}">#{{ ev.certificate_id }}</a>{% else %}<span class="muted">—</span>{% endif %}</td>
@@ -18,5 +18,5 @@
 </table>
 </div>
 {% else %}<div class="empty">No activity yet.</div>{% endif %}
-<p class="small muted">Client IP is greyed out: no real IPs until TODO #44.</p>
+<p class="small muted">Client IP is greyed out: no real client IPs yet (Homelab TODO).</p>
 {% endblock %}
