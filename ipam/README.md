@@ -76,8 +76,8 @@ Also needed: outbound HTTPS to `api.github.com`, which the nodes already have fo
 ### 6. Volumes, image, deploy
 
 ```
-mkdir -p /mnt/docker/volumes/prod/ipam/postgres-data /mnt/docker/volumes/prod/ipam/backups
-chown 10001 /mnt/docker/volumes/prod/ipam/backups
+mkdir -p /mnt/docker/volumes/ipam/postgres-data /mnt/docker/volumes/ipam/backups
+chown 10001 /mnt/docker/volumes/ipam/backups
 cd /mnt/docker/configs && git pull
 (cd /mnt/docker/src/homelab-app && git pull)
 docker build -t 127.0.0.1:5000/ipam:latest /mnt/docker/src/homelab-app/ipam && docker push 127.0.0.1:5000/ipam:latest
